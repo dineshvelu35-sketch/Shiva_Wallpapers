@@ -121,16 +121,21 @@ class ViewerActivity : Activity() {
     }
 
     private fun show() {
-        findViewById<TextView>(R.id.title).text = Art.styleName(wall.style)
+        findViewById<TextView>(R.id.title).text = Catalog.title(this, wall)
         findViewById<TextView>(R.id.counter).text =
             if (shaken > 0) L.t("புதுசு", "new") else if (walls.size > 1) "${index + 1} / ${walls.size}" else L.t("இன்று", "today")
         bindLike()
         val id = ++renderId
         val w = wall
+        if (w.photo != null) preview.setImageDrawable(null)
         Actions.bg {
-            val bmp = Walls.renderFull(this, w.style, w.seed)
+            val bmp = try { Catalog.full(this, w) } catch (e: Exception) { null }
             Actions.ui {
                 if (id != renderId || isFinishing) return@ui
+                if (bmp == null) {
+                    android.widget.Toast.makeText(this, L.t("இந்தப் படத்தை இறக்க இன்டர்நெட் வேணும்", "This photo needs internet to load"), android.widget.Toast.LENGTH_LONG).show()
+                    return@ui
+                }
                 current = bmp
                 preview.alpha = 0.35f
                 preview.setImageBitmap(bmp)
@@ -154,7 +159,10 @@ class ViewerActivity : Activity() {
         damaru.play()
         ObjectAnimator.ofFloat(findViewById<View>(R.id.damaruIcon), "rotation", 0f, -24f, 22f, -16f, 10f, 0f).setDuration(520).start()
         shaken++
-        wall = Wall(wall.style, walls[index].seed * 31 + shaken)
+        wall = if (wall.photo != null) {
+            val ups = Catalog.uploads(this).filter { it.id != wall.id }
+            if (ups.isEmpty()) wall else ups[(Math.random() * ups.size).toInt()]
+        } else Wall(wall.style, walls[index].seed * 31 + shaken)
         current = null
         show()
     }

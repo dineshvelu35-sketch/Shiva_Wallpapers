@@ -107,8 +107,8 @@ class SettingsActivity : Activity() {
 
         list.addView(TextView(this).apply {
             text = L.t(
-                "இந்த ஆப்புக்கு இன்டர்நெட் அனுமதியே இல்லை. எல்லா படங்களும் உங்க போனிலேயே வரையப்படுகின்றன. எதுவும் வெளியே போகாது.",
-                "This app has no internet permission at all. Every picture is drawn on your phone, and nothing leaves it.")
+                "புது படங்களை இறக்க மட்டும் இன்டர்நெட் பயன்படுகிறது. பார்த்த படங்கள் போனில் சேமிக்கப்படுவதால் இன்டர்நெட் இல்லாமலும் தெரியும். உங்க பற்றி எதுவும் சேகரிக்கப்படுவதில்லை, லாகின் தேவையில்லை.",
+                "Internet is used only to download new wallpapers. Ones you've seen are kept on the phone, so they work offline too. Nothing about you is collected and there's no login.")
             textSize = 15f; setTextColor(getColor(R.color.muted)); setLineSpacing(0f, 1.25f)
             setPadding(dp(20), dp(20), dp(20), dp(4))
         })

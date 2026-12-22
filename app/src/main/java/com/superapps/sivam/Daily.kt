@@ -45,6 +45,7 @@ object Daily {
     fun runMorning(c: Context) {
         Prefs.init(c)
         val style = Today.style(); val seed = Today.seed()
+        val added = Remote.sync(c)
         var changed = false
         if (Prefs.autoSet != 0) {
             try {
@@ -54,10 +55,10 @@ object Daily {
                 changed = true
             } catch (_: Exception) { }
         }
-        if (Prefs.remind) notify(c, style, seed, changed)
+        if (Prefs.remind) notify(c, style, seed, changed, added)
     }
 
-    private fun notify(c: Context, style: Int, seed: Long, changed: Boolean) {
+    private fun notify(c: Context, style: Int, seed: Long, changed: Boolean, added: Int) {
         if (Build.VERSION.SDK_INT >= 33 &&
             c.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return
         ensureChannel(c)
@@ -74,7 +75,8 @@ object Daily {
             changed -> L.t("உங்க போனில் இன்றைய சிவன் படம் வந்தாச்சு", "Today's Shiva wallpaper is on your phone")
             else -> L.t("இன்றைய சிவன் வால்பேப்பர் தயார்", "Today's Shiva wallpaper is ready")
         }
-        val text = L.t("தொட்டுப் பாருங்க, குடும்ப குரூப்புக்கும் அனுப்புங்க", "Tap to see it, and send it to the family group")
+        val text = if (added > 0) L.t("$added புது சிவன் படங்கள் வந்திருக்கு. தொட்டுப் பாருங்க", "$added new Shiva wallpapers just came in. Tap to see")
+            else L.t("தொட்டுப் பாருங்க, குடும்ப குரூப்புக்கும் அனுப்புங்க", "Tap to see it, and send it to the family group")
         val open = PendingIntent.getActivity(c, 1, Intent(c, ViewerActivity::class.java)
             .putExtra("ids", arrayOf(Wall(style, seed).id)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)

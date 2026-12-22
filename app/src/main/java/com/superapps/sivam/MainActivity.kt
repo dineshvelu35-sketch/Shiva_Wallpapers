@@ -67,6 +67,10 @@ class MainActivity : Activity() {
         bindHeader()
         load()
         Daily.schedule(this)
+        Actions.bg {
+            val added = Remote.sync(this)
+            if (added != 0) Actions.ui { if (!isFinishing) { buildTabs(); load() } }
+        }
     }
 
     override fun onSaveInstanceState(out: Bundle) {
@@ -129,11 +133,14 @@ class MainActivity : Activity() {
 
     private fun buildTabs() {
         tabs.removeAllViews()
-        val ids = intArrayOf(Catalog.ALL, Catalog.LIKED) + IntArray(Art.STYLE_COUNT) { it }
+        val hasNew = Remote.cached(this).isNotEmpty()
+        val ids = (if (hasNew) intArrayOf(Catalog.ALL, Catalog.NEW, Catalog.LIKED) else intArrayOf(Catalog.ALL, Catalog.LIKED)) +
+            IntArray(Art.STYLE_COUNT) { it }
         for (f in ids) {
             val name = when (f) {
                 Catalog.ALL -> L.t("எல்லாம்", "All")
                 Catalog.LIKED -> L.t("பிடித்தவை", "Liked")
+                Catalog.NEW -> L.t("புதுசு", "New")
                 else -> Art.styleName(f)
             }
             val on = f == filter
@@ -156,7 +163,7 @@ class MainActivity : Activity() {
     }
 
     private fun load() {
-        items = Catalog.forFilter(filter)
+        items = Catalog.forFilter(this, filter)
         adapter.notifyDataSetChanged()
     }
 
@@ -169,9 +176,10 @@ class MainActivity : Activity() {
         if (!loading.add(w.id)) return
         val tw = maxOf(tileW, 160); val th = tw * screenH / screenW
         Actions.bg {
-            val b = Art.render(tw, th, w.style, w.seed, Prefs.tamil, false)
+            val b = try { Catalog.thumb(this, w, tw, th) } catch (e: Exception) { null }
             Actions.ui {
                 loading.remove(w.id)
+                if (b == null) return@ui // offline and never seen: stays a blank paper tile
                 cache.put(w.id, b)
                 if (isFinishing) return@ui
                 // the view may have been recycled for another tile meanwhile
@@ -214,7 +222,7 @@ class MainActivity : Activity() {
             if (img.layoutParams.height != tileH) { img.layoutParams.height = tileH; img.requestLayout() }
             thumb(img, w)
             row.findViewById<View>(heartId).visibility = if (Likes.has(w.id)) View.VISIBLE else View.GONE
-            cell.contentDescription = Art.styleName(w.style)
+            cell.contentDescription = Catalog.title(this@MainActivity, w)
             cell.setOnClickListener { ViewerActivity.open(this@MainActivity, items, i) }
         }
     }

@@ -1,0 +1,14 @@
+name = "sivam-api"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "sivam-walls"
+database_id = "FILL_AFTER_CREATE"
+
+[[r2_buckets]]
+binding = "BUCKET"
+bucket_name = "sivam-walls"
+
+# secret: ADMIN_KEY  (wrangler secret put ADMIN_KEY)

@@ -26,7 +26,8 @@ object Actions {
     }
 
     private fun full(a: Activity, w: Wall, ready: Bitmap?): Bitmap =
-        if (ready != null && !ready.isRecycled) ready else Walls.renderFull(a, w.style, w.seed)
+        if (ready != null && !ready.isRecycled) ready
+        else Catalog.full(a, w) ?: throw IllegalStateException("offline")
 
     fun askWhere(a: Activity, w: Wall, ready: Bitmap? = null) {
         val items = arrayOf(L.t("முகப்புத் திரை", "Home screen"), L.t("பூட்டுத் திரை", "Lock screen"), L.t("இரண்டிலும்", "Both"))
@@ -49,7 +50,7 @@ object Actions {
                     Prefs.setCount = Prefs.setCount + 1
                     toast(a, "வைத்தாச்சு. ஓம் நமசிவாய", "Done. Om Namah Shivaya", true)
                     if (Prefs.setCount == 1 && !a.isFinishing) offerMorning(a)
-                } else toast(a, "முடியலை, மீண்டும் முயற்சி செய்யுங்க", "That didn't work, please try again", true)
+                } else toast(a, "முடியலை. இன்டர்நெட் இருக்கான்னு பாருங்க", "That didn't work. Check your internet and try again", true)
             }
         }
     }

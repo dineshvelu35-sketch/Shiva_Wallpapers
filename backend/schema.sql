@@ -1,0 +1,11 @@
+CREATE TABLE IF NOT EXISTS walls (
+  id TEXT PRIMARY KEY,
+  title TEXT NOT NULL DEFAULT '',
+  category TEXT NOT NULL DEFAULT 'shiva',
+  w INTEGER NOT NULL,
+  h INTEGER NOT NULL,
+  bytes INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  live INTEGER NOT NULL DEFAULT 1
+);
+CREATE INDEX IF NOT EXISTS walls_live_created ON walls (live, created_at DESC);
