@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <!-- trishul with a damaru tied to it, paper and turmeric on kumkum red -->
+    <group android:scaleX="2.5" android:scaleY="2.5" android:translateX="24" android:translateY="24">
+        <path android:fillColor="#F3E3C3" android:pathData="M11.2,10 L12.8,10 L12.8,23 L11.2,23 Z M12,1 C13.2,3 13,5.5 12.6,8 L12.6,10.5 L11.4,10.5 L11.4,8 C11,5.5 10.8,3 12,1 Z M12,9.5 L12,10.8 C15.5,10.8 17,8.5 16.3,3.2 C16.1,6.5 15,9.5 12,9.5 Z M12,9.5 L12,10.8 C8.5,10.8 7,8.5 7.7,3.2 C7.9,6.5 9,9.5 12,9.5 Z M10.6,10.4 L13.4,10.4 L13,11.6 L11,11.6 Z" />
+        <path android:fillColor="#E9A23B" android:pathData="M8.3,12.2 L11.6,14.2 L11.6,14.8 L8.3,16.8 Q7.8,14.5 8.3,12.2 Z M15.7,12.2 L12.4,14.2 L12.4,14.8 L15.7,16.8 Q16.2,14.5 15.7,12.2 Z" />
+    </group>
+</vector>

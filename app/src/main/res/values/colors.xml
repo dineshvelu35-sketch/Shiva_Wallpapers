@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- sampled from a Sivakasi calendar sheet, kumkum, vibhuti and a bilva leaf -->
+    <color name="paper">#F3E3C3</color>
+    <color name="paper_dark">#E6D2AA</color>
+    <color name="ink">#2B1D14</color>
+    <color name="muted">#6B5A48</color>
+    <color name="rule">#D9C3A0</color>
+    <color name="vermilion">#C8341E</color>
+    <color name="vermilion_dark">#9E2614</color>
+    <color name="leaf">#1F6B3F</color>
+</resources>
