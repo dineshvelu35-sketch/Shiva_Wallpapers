@@ -126,7 +126,7 @@ class ShareProvider : ContentProvider() {
     override fun query(uri: Uri, projection: Array<out String>?, selection: String?, selectionArgs: Array<out String>?, sortOrder: String?): Cursor {
         val cols = projection ?: arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)
         val cursor = MatrixCursor(cols)
-        val row = cols.map { if (it == OpenableColumns.SIZE) file().length() else if (it == OpenableColumns.DISPLAY_NAME) "sivam.jpg" else null }
+        val row: List<Any?> = cols.map { if (it == OpenableColumns.SIZE) file().length() else if (it == OpenableColumns.DISPLAY_NAME) "sivam.jpg" else null }
         cursor.addRow(row.toTypedArray())
         return cursor
     }
