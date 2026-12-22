@@ -20,7 +20,14 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Build debug APK and release AAB
-        run: ./gradlew --no-daemon assembleDebug bundleRelease lint
+        # Maven Central sometimes answers 429 to GitHub runners; wait and try again.
+        run: |
+          for i in 1 2 3 4; do
+            ./gradlew --no-daemon assembleDebug bundleRelease lint && exit 0
+            echo "Build failed (try $i), waiting before retry..."
+            sleep $((i * 45))
+          done
+          exit 1
 
       - name: Collect files
         run: |
