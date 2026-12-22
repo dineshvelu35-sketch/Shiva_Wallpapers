@@ -4,11 +4,14 @@
         <item name="android:colorPrimary">@color/vermilion</item>
         <item name="android:colorPrimaryDark">@color/ink</item>
         <item name="android:colorAccent">@color/vermilion</item>
-        <item name="android:windowBackground">@color/ink</item>
+        <item name="android:windowBackground">@color/paper</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
-        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightStatusBar">true</item>
         <item name="android:alertDialogTheme">@style/SivamDialog</item>
+    </style>
+    <style name="SivamViewer" parent="Sivam">
+        <item name="android:windowLightStatusBar">false</item>
     </style>
     <style name="SivamSettings" parent="Sivam">
         <item name="android:windowBackground">@color/paper</item>

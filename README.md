@@ -4,6 +4,9 @@ A small, fully offline Android app. Every wallpaper is drawn on the phone from h
 
 Package `com.superapps.sivam` · Kotlin, plain Android views, **no libraries** (no AndroidX, no Compose) · minSdk 26, target/compile 36.
 
+## Layout (v1.1, modelled on the Thalapathy Fans wallpapers page)
+One page, no bottom tabs: title and date, a Maha Shivaratri countdown sheet, today's wallpaper card with "Set now", category tabs (All, Liked, then the six styles) and a two-column grid. Tapping a tile opens the full-screen viewer with round Like, Set, Save and WhatsApp buttons; swipe for the next one.
+
 ## What it does
 - **Today's wallpaper**: same picture for everyone on the same date, so a family group can share "today's". Monday (Somavaram) is always the lingam.
 - **Six styles**, all drawn in code: Sivakasi calendar print, vibhuti (tripundra), Kailash at night, lingam in the sanctum, rudraksha mala, temple-cloth trishul border.

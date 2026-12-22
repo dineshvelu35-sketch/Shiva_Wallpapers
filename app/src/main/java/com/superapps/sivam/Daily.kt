@@ -66,13 +66,17 @@ object Daily {
         val pic = Bitmap.createBitmap(full, 0, 620, 720, 360)
         val icon = Bitmap.createBitmap(full, 120, 560, 480, 480)
         val monday = Today.isMonday()
+        val days = Festival.daysLeft()
         val title = when {
+            days == 0 -> L.t("இன்று மகா சிவராத்திரி. ஓம் நமசிவாய", "Maha Shivaratri today. Om Namah Shivaya")
+            days == 1 -> L.t("நாளை மகா சிவராத்திரி", "Maha Shivaratri is tomorrow")
             monday -> L.t("சோமவாரம். இன்று சிவனுக்கு உகந்த நாள்", "Somavaram. Shiva's own day")
             changed -> L.t("உங்க போனில் இன்றைய சிவன் படம் வந்தாச்சு", "Today's Shiva wallpaper is on your phone")
             else -> L.t("இன்றைய சிவன் வால்பேப்பர் தயார்", "Today's Shiva wallpaper is ready")
         }
         val text = L.t("தொட்டுப் பாருங்க, குடும்ப குரூப்புக்கும் அனுப்புங்க", "Tap to see it, and send it to the family group")
-        val open = PendingIntent.getActivity(c, 1, Intent(c, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+        val open = PendingIntent.getActivity(c, 1, Intent(c, ViewerActivity::class.java)
+            .putExtra("ids", arrayOf(Wall(style, seed).id)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val n = Notification.Builder(c, CHANNEL)
             .setSmallIcon(R.drawable.ic_notif)

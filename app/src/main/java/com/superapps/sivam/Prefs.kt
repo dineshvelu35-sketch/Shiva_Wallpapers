@@ -50,6 +50,10 @@ object Prefs {
         get() = sp.getBoolean("askedNotif", false)
         set(v) = sp.edit().putBoolean("askedNotif", v).apply()
 
+    var likedRaw: String
+        get() = sp.getString("liked", "") ?: ""
+        set(v) = sp.edit().putString("liked", v).apply()
+
     var setCount: Int
         get() = sp.getInt("setCount", 0)
         set(v) = sp.edit().putInt("setCount", v).apply()
@@ -88,5 +92,35 @@ object Today {
         val m = cal.get(Calendar.MONTH)
         val day = cal.get(Calendar.DAY_OF_MONTH)
         return if (Prefs.tamil) "${taDays[d]}, $day ${taMonths[m]}" else "${enDays[d]}, $day ${enMonths[m]}"
+    }
+}
+
+/** Liked wallpapers live only on the phone, newest first. */
+object Likes {
+    private fun raw(): String = Prefs.likedRaw
+    fun all(): List<String> = raw().split(",").filter { it.isNotBlank() }
+    fun has(id: String) = all().contains(id)
+    fun toggle(id: String): Boolean {
+        val l = all().toMutableList()
+        val now = if (l.remove(id)) false else { l.add(0, id); true }
+        Prefs.likedRaw = l.joinToString(",")
+        return now
+    }
+}
+
+/** Maha Shivaratri dates (drikpanchang, India). Add new years here. */
+object Festival {
+    private val dates = arrayOf(intArrayOf(2027, 3, 6), intArrayOf(2028, 2, 23))
+
+    /** Days until the next Maha Shivaratri (0 = today), or null when no date is known. */
+    fun daysLeft(): Int? {
+        val today = Today.epochDay()
+        for (d in dates) {
+            val c = Calendar.getInstance()
+            c.set(d[0], d[1] - 1, d[2], 12, 0, 0)
+            val e = Today.epochDay(c)
+            if (e >= today) return (e - today).toInt()
+        }
+        return null
     }
 }
