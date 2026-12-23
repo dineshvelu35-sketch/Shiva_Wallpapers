@@ -1,5 +1,6 @@
 // Sivam wallpapers API + admin upload page.
-// Bindings: DB (D1 sivam-walls), BUCKET (R2 sivam-walls), secret ADMIN_KEY.
+// Bindings: DB (D1 sivam-walls), IMAGES (Workers KV sivam-images), secret ADMIN_KEY.
+// Images live in KV, not R2: KV is in the free plan and can never bill (over a limit it just errors).
 //
 // Public:
 //   GET  /api/walls              live wallpapers, newest first
@@ -63,10 +64,11 @@ async function walls(env) {
 async function image(env, p) {
   const m = p.match(/^\/img\/(thumb|full)\/([a-z0-9]{6,32})\.jpg$/);
   if (!m) return json({ error: "bad path" }, 404);
-  const obj = await env.BUCKET.get(`${m[1]}/${m[2]}.jpg`);
-  if (!obj) return json({ error: "not found" }, 404);
-  return new Response(obj.body, {
-    headers: { "content-type": "image/jpeg", "cache-control": "public, max-age=31536000, immutable", etag: obj.httpEtag },
+  // cacheTtl keeps hot images at the edge so KV reads stay low
+  const body = await env.IMAGES.get(`${m[1]}/${m[2]}.jpg`, { type: "arrayBuffer", cacheTtl: 86400 });
+  if (!body) return json({ error: "not found" }, 404);
+  return new Response(body, {
+    headers: { "content-type": "image/jpeg", "cache-control": "public, max-age=31536000, immutable" },
   });
 }
 
@@ -93,8 +95,8 @@ async function upload(req, env) {
   if (!CATEGORIES.includes(category)) category = "shiva";
   const title = String(form.get("title") || "").slice(0, 80);
   const id = newId();
-  await env.BUCKET.put(`full/${id}.jpg`, full.stream(), { httpMetadata: { contentType: "image/jpeg" } });
-  await env.BUCKET.put(`thumb/${id}.jpg`, thumb.stream(), { httpMetadata: { contentType: "image/jpeg" } });
+  await env.IMAGES.put(`full/${id}.jpg`, await full.arrayBuffer());
+  await env.IMAGES.put(`thumb/${id}.jpg`, await thumb.arrayBuffer());
   await env.DB.prepare("INSERT INTO walls (id, title, category, w, h, bytes, created_at, live) VALUES (?, ?, ?, ?, ?, ?, ?, 1)")
     .bind(id, title, category, w, h, full.size, Date.now()).run();
   return json({ ok: true, id });
@@ -109,7 +111,8 @@ async function toggle(req, env) {
 async function remove(req, env) {
   const { id } = await req.json();
   const sid = String(id);
-  await env.BUCKET.delete([`full/${sid}.jpg`, `thumb/${sid}.jpg`]);
+  await env.IMAGES.delete(`full/${sid}.jpg`);
+  await env.IMAGES.delete(`thumb/${sid}.jpg`);
   await env.DB.prepare("DELETE FROM walls WHERE id = ?").bind(sid).run();
   return json({ ok: true });
 }

@@ -7,8 +7,9 @@ binding = "DB"
 database_name = "sivam-walls"
 database_id = "FILL_AFTER_CREATE"
 
-[[r2_buckets]]
-binding = "BUCKET"
-bucket_name = "sivam-walls"
+# KV, not R2: free plan only, nothing can bill
+[[kv_namespaces]]
+binding = "IMAGES"
+id = "FILL_AFTER_CREATE"
 
 # secret: ADMIN_KEY  (wrangler secret put ADMIN_KEY)

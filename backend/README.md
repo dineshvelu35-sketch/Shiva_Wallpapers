@@ -1,6 +1,6 @@
 # Sivam backend (Cloudflare, "Personal Stuff" account)
 
-Worker `sivam-api` + D1 `sivam-walls` + R2 bucket `sivam-walls`. No user data is stored, only the wallpapers.
+Worker `sivam-api` + D1 `sivam-walls` + Workers KV `sivam-images` (images). Free plan only: no R2, because R2 is usage-billed and needs a card. Free limits: 1 GB images (about 800 photos), 1,000 writes a day (about 500 uploads), 100,000 image reads a day; over a limit it errors, never bills. No user data is stored, only the wallpapers.
 
 ## Upload
 Open `https://sivam-api.<your-subdomain>.workers.dev/admin`, enter the admin key once (kept in that browser).
@@ -13,7 +13,7 @@ Phones fetch the list when the app opens and in the morning job (list is cached 
 
 ## Deploy
 1. Create D1 `sivam-walls`, run `schema.sql`. Put its id in `wrangler.toml`.
-2. Create R2 bucket `sivam-walls`.
+2. Create KV namespace `sivam-images`, put its id in `wrangler.toml`.
 3. `wrangler secret put ADMIN_KEY` (long random string).
 4. `wrangler deploy`.
 5. Put the workers.dev URL in `app/.../Remote.kt` (`API`) and push: the next build talks to it.
