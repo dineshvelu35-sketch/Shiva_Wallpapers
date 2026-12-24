@@ -242,7 +242,7 @@ class UploadActivity : BaseActivity() {
             mineBox.addView(text(getString(if (mine == null) R.string.u_mine_offline else R.string.u_mine_none), 15f, c(R.color.muted)).apply { setPadding(dp(20), dp(6), dp(20), 0) })
             return
         }
-        val fmt = SimpleDateFormat("d MMM", Locale(Look.lang(this)))
+        val fmt = SimpleDateFormat("d MMM", Locale.forLanguageTag(Look.lang(this)))
         for (m in mine) {
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(20), dp(12), dp(20), dp(12)) }
             val name = m.title.ifBlank { getString(Catalog.cat(m.category).name) }

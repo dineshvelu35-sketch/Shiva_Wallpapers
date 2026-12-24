@@ -373,7 +373,7 @@ class MainActivity : BaseActivity() {
         setToggle(R.drawable.ic_bell, getString(R.string.s_notif), getString(R.string.s_notif_sub), Prefs.remind) {
             Prefs.remind = it; if (it) Actions.askNotif(this); Daily.schedule(this)
         }
-        val time = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT, java.util.Locale(Look.lang(this)))
+        val time = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT, java.util.Locale.forLanguageTag(Look.lang(this)))
             .format(java.util.Calendar.getInstance().apply { set(java.util.Calendar.HOUR_OF_DAY, Prefs.hour); set(java.util.Calendar.MINUTE, Prefs.minute) }.time)
         setRow(R.drawable.ic_clock, getString(R.string.s_time), time) {
             TimePickerDialog(this, { _, h, m -> Prefs.hour = h; Prefs.minute = m; Daily.schedule(this); buildSettings() },

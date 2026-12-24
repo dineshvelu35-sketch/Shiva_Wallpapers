@@ -233,7 +233,7 @@ class ViewerActivity : BaseActivity() {
             maxOf(p.w, p.h) >= 1900 -> "Full HD"
             else -> "HD"
         } + " (${p.w} x ${p.h})"
-        val date = java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM, Locale(Look.lang(this))).format(Date(p.createdAt))
+        val date = java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM, Locale.forLanguageTag(Look.lang(this))).format(Date(p.createdAt))
         val credit = p.credit.ifBlank { p.byName }.ifBlank { getString(R.string.app_name) }
         val msg = listOf(
             getString(R.string.info_category) to getString(Catalog.cat(p.category).name),

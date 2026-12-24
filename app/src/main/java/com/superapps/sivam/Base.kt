@@ -35,7 +35,7 @@ object Look {
     fun wrap(base: Context): Context {
         Prefs.init(base)
         val cfg = Configuration(base.resources.configuration)
-        val loc = Locale(lang(base))
+        val loc = Locale.forLanguageTag(lang(base))
         Locale.setDefault(loc)
         cfg.setLocale(loc)
         val night = when (Prefs.theme) {

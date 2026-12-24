@@ -79,5 +79,5 @@ object Today {
 
     /** "Thursday, 24 December" in the app's language */
     fun label(c: Context): String =
-        SimpleDateFormat("EEEE, d MMMM", Locale(Look.lang(c))).format(java.util.Date())
+        SimpleDateFormat("EEEE, d MMMM", Locale.forLanguageTag(Look.lang(c))).format(java.util.Date())
 }
