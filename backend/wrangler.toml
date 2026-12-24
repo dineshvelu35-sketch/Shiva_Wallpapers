@@ -5,11 +5,11 @@ compatibility_date = "2026-12-01"
 [[d1_databases]]
 binding = "DB"
 database_name = "sivam-walls"
-database_id = "FILL_AFTER_CREATE"
+database_id = "70736450-d15a-461b-ac04-319de354fa1c"
 
 # KV, not R2: free plan only, nothing can bill
 [[kv_namespaces]]
 binding = "IMAGES"
-id = "FILL_AFTER_CREATE"
+id = "0588fd1601a54a7f9bd9b3fe6e4aebe0"
 
 # secret: ADMIN_KEY  (wrangler secret put ADMIN_KEY)

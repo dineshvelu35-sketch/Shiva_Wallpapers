@@ -17,7 +17,7 @@ data class Photo(val id: String, val title: String, val category: String, val w:
  */
 object Remote {
     // Set after deploying backend/worker.js (see backend/README.md).
-    const val API = "https://sivam-api.REPLACE.workers.dev"
+    const val API = "https://sivam-api.dineshvelu35.workers.dev"
 
     private var photos: List<Photo>? = null
 
