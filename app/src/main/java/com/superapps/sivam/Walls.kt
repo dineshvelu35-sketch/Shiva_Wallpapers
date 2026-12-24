@@ -30,11 +30,6 @@ object Walls {
         return w to h
     }
 
-    fun renderFull(c: Context, style: Int, seed: Long): Bitmap {
-        val (w, h) = screenSize(c)
-        return Art.render(w, h, style, seed, Prefs.tamil, Prefs.showText)
-    }
-
     /** which: 1 = home, 2 = lock, 3 = both */
     fun set(c: Context, bmp: Bitmap, which: Int) {
         val wm = WallpaperManager.getInstance(c)

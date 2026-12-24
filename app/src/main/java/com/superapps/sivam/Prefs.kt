@@ -4,6 +4,10 @@ import android.content.Context
 import android.content.SharedPreferences
 import java.util.Calendar
 import java.util.Locale
+import android.graphics.Color
+
+/** Colour from hex with optional alpha. */
+fun col(hex: String, a: Int = 255): Int = (a shl 24) or (Color.parseColor(hex) and 0xFFFFFF)
 
 object Prefs {
     private lateinit var sp: SharedPreferences
@@ -37,10 +41,6 @@ object Prefs {
     var autoSet: Int
         get() = sp.getInt("autoSet", 0)
         set(v) = sp.edit().putInt("autoSet", v).apply()
-
-    var showText: Boolean
-        get() = sp.getBoolean("showText", true)
-        set(v) = sp.edit().putBoolean("showText", v).apply()
 
     var sound: Boolean
         get() = sp.getBoolean("sound", true)
@@ -84,7 +84,7 @@ object L {
     fun t(ta: String, en: String) = if (Prefs.tamil) ta else en
 }
 
-/** Today's wallpaper is the same for everyone on the same date, so a family can share "today's". */
+/** Date helpers. Today's wallpaper is the same for everyone on the same date. */
 object Today {
     fun epochDay(cal: Calendar = Calendar.getInstance()): Long {
         val offset = cal.get(Calendar.ZONE_OFFSET) + cal.get(Calendar.DST_OFFSET)
@@ -93,14 +93,6 @@ object Today {
 
     fun isMonday(cal: Calendar = Calendar.getInstance()) = cal.get(Calendar.DAY_OF_WEEK) == Calendar.MONDAY
 
-    /** Monday (Somavaram) is always the lingam. Other days rotate through the rest. */
-    fun style(cal: Calendar = Calendar.getInstance()): Int {
-        if (isMonday(cal)) return Art.LINGAM
-        val others = intArrayOf(Art.CALENDAR, Art.KAILASH, Art.VIBHUTI, Art.PATTERN, Art.MALA)
-        return others[Math.floorMod(epochDay(cal), others.size.toLong()).toInt()]
-    }
-
-    fun seed(cal: Calendar = Calendar.getInstance()) = epochDay(cal)
 
     private val taDays = arrayOf("ஞாயிறு", "திங்கள்", "செவ்வாய்", "புதன்", "வியாழன்", "வெள்ளி", "சனி")
     private val enDays = arrayOf("Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday")

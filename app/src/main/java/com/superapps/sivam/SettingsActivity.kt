@@ -91,10 +91,6 @@ class SettingsActivity : Activity() {
                 }.show()
         }
 
-        toggle(L.t("காலண்டரில் மந்திரம்", "Mantra on the calendar style"),
-            L.t("கீழே \"ஓம் நமசிவாய\" என்று அச்சாகும்", "Prints \"Om Namah Shivaya\" at the bottom"),
-            Prefs.showText) { Prefs.showText = it }
-
         toggle(L.t("உடுக்கை சத்தம்", "Damaru sound"),
             L.t("குலுக்கும்போது சத்தம் வரும். அதிர்வு எப்போதும் உண்டு", "Plays when you shake. The buzz always stays"),
             Prefs.sound) { Prefs.sound = it }

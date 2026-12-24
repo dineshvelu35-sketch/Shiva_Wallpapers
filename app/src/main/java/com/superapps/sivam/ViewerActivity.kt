@@ -37,7 +37,7 @@ class ViewerActivity : Activity() {
     private var walls: List<Wall> = emptyList()
     private var index = 0
     private var shaken = 0
-    private var wall = Catalog.today()
+    private lateinit var wall: Wall
     private var current: Bitmap? = null
     private var renderId = 0
 
@@ -52,7 +52,7 @@ class ViewerActivity : Activity() {
         edgeToEdge()
 
         walls = (intent.getStringArrayExtra("ids") ?: emptyArray()).mapNotNull { Wall.parse(it) }
-        if (walls.isEmpty()) walls = listOf(Catalog.today())
+        if (walls.isEmpty()) { finish(); return }
         index = (savedInstanceState?.getInt("index") ?: intent.getIntExtra("index", 0)).coerceIn(0, walls.size - 1)
         wall = walls[index]
 
@@ -126,18 +126,18 @@ class ViewerActivity : Activity() {
 
     private fun show() {
         findViewById<TextView>(R.id.title).text = Catalog.title(this, wall)
-        val by = wall.photo?.let { Remote.find(this, it)?.byName }.orEmpty()
+        val by = Remote.find(this, wall.photo)?.byName.orEmpty()
         findViewById<TextView>(R.id.counter).text = when {
             by.isNotBlank() -> L.t("அனுப்பியவர்: $by", "by $by")
             shaken > 0 -> L.t("புதுசு", "new")
             walls.size > 1 -> "${index + 1} / ${walls.size}"
             else -> L.t("இன்று", "today")
         }
-        findViewById<View>(R.id.reportBtn).visibility = if (wall.photo != null) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.reportBtn).visibility = View.VISIBLE
         bindLike()
         val id = ++renderId
         val w = wall
-        if (w.photo != null) preview.setImageDrawable(null)
+        preview.setImageDrawable(null)
         Actions.bg {
             val bmp = try { Catalog.full(this, w) } catch (e: Exception) { null }
             Actions.ui {
@@ -163,23 +163,21 @@ class ViewerActivity : Activity() {
         show()
     }
 
-    /** Signature interaction: the damaru rattles and a fresh composition of this style comes up. */
+    /** Signature interaction: the damaru rattles and a random other wallpaper comes up. */
     private fun shake() {
         if (peek.visibility == View.VISIBLE) return
         damaru.play()
         ObjectAnimator.ofFloat(findViewById<View>(R.id.damaruIcon), "rotation", 0f, -24f, 22f, -16f, 10f, 0f).setDuration(520).start()
         shaken++
-        wall = if (wall.photo != null) {
-            val ups = Catalog.uploads(this).filter { it.id != wall.id }
-            if (ups.isEmpty()) wall else ups[(Math.random() * ups.size).toInt()]
-        } else Wall(wall.style, walls[index].seed * 31 + shaken)
+        val others = Catalog.all(this).filter { it.id != wall.id }
+        if (others.isNotEmpty()) wall = others[(Math.random() * others.size).toInt()]
         current = null
         show()
     }
 
     /** Users can flag a bad upload; three reports send it back for the admin to review. */
     private fun askReport() {
-        val id = wall.photo ?: return
+        val id = wall.photo
         android.app.AlertDialog.Builder(this)
             .setTitle(L.t("இந்தப் படத்தில் ஏதாவது தப்பா?", "Something wrong with this picture?"))
             .setMessage(L.t("தவறான படம், வேறு ஒருவரின் படம், அல்லது சிவனுக்குத் தொடர்பில்லாதது என்றால் புகார் செய்யுங்க. நாங்கள் பார்த்து நீக்குவோம்.",

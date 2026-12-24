@@ -1,6 +1,6 @@
 # Sivam - Shiva wallpapers (சிவம்)
 
-A small, fully offline Android app. Every wallpaper is drawn on the phone from hand-built vector shapes, so the app ships no images, needs no internet permission and stays tiny (expected APK well under 1 MB, release under 300 KB).
+A small Android app of Shiva wallpapers. Since v1.4 every wallpaper is a photo uploaded by the admin or by users and approved on the admin page (backend/). The earlier drawn wallpapers were removed.
 
 Package `com.superapps.sivam` · Kotlin, plain Android views, **no libraries** (no AndroidX, no Compose) · minSdk 26, target/compile 36.
 

@@ -64,15 +64,15 @@ class MainActivity : Activity() {
         header.findViewById<View>(R.id.uploadBtn).setOnClickListener {
             startActivity(Intent(this, UploadActivity::class.java))
         }
-        header.findViewById<View>(R.id.todayCard).setOnClickListener { ViewerActivity.open(this, listOf(Catalog.today()), 0) }
-        header.findViewById<View>(R.id.todaySet).setOnClickListener { Actions.askWhere(this, Catalog.today()) }
+        header.findViewById<View>(R.id.todayCard).setOnClickListener { Catalog.today(this)?.let { ViewerActivity.open(this, listOf(it), 0) } }
+        header.findViewById<View>(R.id.todaySet).setOnClickListener { Catalog.today(this)?.let { Actions.askWhere(this, it) } }
 
         bindHeader()
         load()
         Daily.schedule(this)
         Actions.bg {
             val added = Remote.sync(this)
-            if (added != 0) Actions.ui { if (!isFinishing) { buildTabs(); load() } }
+            Actions.ui { if (!isFinishing) { if (added != 0) { bindHeader(); load() } else if (items.isEmpty()) load() } }
         }
     }
 
@@ -122,30 +122,32 @@ class MainActivity : Activity() {
             header.findViewById<TextView>(R.id.cdDays).text = if (days == 0) "ॐ" else days.toString()
         }
 
-        val today = Catalog.today()
+        val today = Catalog.today(this)
+        header.findViewById<View>(R.id.todayCard).visibility = if (today == null) View.GONE else View.VISIBLE
+        if (today != null) {
         header.findViewById<TextView>(R.id.todayLabel).text =
             if (Today.isMonday()) L.t("இன்றைய படம், சோமவாரம்", "Today's wallpaper, Somavaram") else L.t("இன்றைய படம்", "Today's wallpaper")
-        header.findViewById<TextView>(R.id.todayName).text = Art.styleName(today.style)
+        header.findViewById<TextView>(R.id.todayName).text = Catalog.title(this, today)
         header.findViewById<TextView>(R.id.todaySub).text = L.t("இன்று எல்லோருக்கும் இதே படம்", "Everyone gets this one today")
         header.findViewById<TextView>(R.id.todaySet).text = L.t("இப்போ வை", "Set now")
         val frame = header.findViewById<View>(R.id.todayFrame)
         frame.clipToOutline = true
         thumb(header.findViewById(R.id.todayImg), today)
+        }
 
         buildTabs()
     }
 
     private fun buildTabs() {
         tabs.removeAllViews()
-        val hasNew = Remote.cached(this).isNotEmpty()
-        val ids = (if (hasNew) intArrayOf(Catalog.ALL, Catalog.NEW, Catalog.LIKED) else intArrayOf(Catalog.ALL, Catalog.LIKED)) +
-            IntArray(Art.STYLE_COUNT) { it }
+        val cats = Catalog.usedCategories(this)
+        if (filter >= 0 && filter !in cats) filter = Catalog.ALL
+        val ids = intArrayOf(Catalog.ALL, Catalog.LIKED) + cats.toIntArray()
         for (f in ids) {
             val name = when (f) {
                 Catalog.ALL -> L.t("எல்லாம்", "All")
                 Catalog.LIKED -> L.t("பிடித்தவை", "Liked")
-                Catalog.NEW -> L.t("புதுசு", "New")
-                else -> Art.styleName(f)
+                else -> Remote.categoryName(Catalog.CATS[f])
             }
             val on = f == filter
             tabs.addView(TextView(this).apply {
@@ -180,7 +182,7 @@ class MainActivity : Activity() {
         if (!loading.add(w.id)) return
         val tw = maxOf(tileW, 160); val th = tw * screenH / screenW
         Actions.bg {
-            val b = try { Catalog.thumb(this, w, tw, th) } catch (e: Exception) { null }
+            val b = try { Catalog.thumb(this, w, tw) } catch (e: Exception) { null }
             Actions.ui {
                 loading.remove(w.id)
                 if (b == null) return@ui // offline and never seen: stays a blank paper tile
@@ -202,13 +204,17 @@ class MainActivity : Activity() {
 
         override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
             if (items.isEmpty()) {
-                return (convertView as? TextView) ?: TextView(this@MainActivity).apply {
-                    text = L.t(
-                        "இன்னும் எதுவும் இல்லை. ஒரு படத்தைத் திறந்து இதயத்தைத் தொடுங்க, அது இங்கே வரும்.",
-                        "Nothing here yet. Open a wallpaper and tap the heart, it will show up here.")
+                val tv = (convertView as? TextView) ?: TextView(this@MainActivity).apply {
                     textSize = 17f; setTextColor(getColor(R.color.muted)); setLineSpacing(0f, 1.25f)
                     setPadding(dp(28), dp(40), dp(28), dp(40)); gravity = Gravity.CENTER
                 }
+                tv.text = if (filter == Catalog.LIKED) L.t(
+                    "இன்னும் எதுவும் இல்லை. ஒரு படத்தைத் திறந்து இதயத்தைத் தொடுங்க, அது இங்கே வரும்.",
+                    "Nothing here yet. Open a wallpaper and tap the heart, it will show up here.")
+                else L.t(
+                    "படங்கள் வந்துகொண்டிருக்கின்றன. முதல் முறை இன்டர்நெட் வேணும். உங்ககிட்ட நல்ல சிவன் படம் இருந்தா மேலே \"அனுப்பு\" தொட்டு அனுப்புங்க.",
+                    "Wallpapers are on their way. The first time needs internet. Got a good Shiva picture? Tap \"Upload\" above to send it.")
+                return tv
             }
             val row = convertView ?: layoutInflater.inflate(R.layout.row_two, parent, false)
             bind(row, R.id.cellA, R.id.imgA, R.id.heartA, position * 2)

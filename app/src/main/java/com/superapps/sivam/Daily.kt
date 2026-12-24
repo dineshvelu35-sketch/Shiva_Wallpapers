@@ -44,32 +44,30 @@ object Daily {
 
     fun runMorning(c: Context) {
         Prefs.init(c)
-        val style = Today.style(); val seed = Today.seed()
         val added = Remote.sync(c)
+        val today = Catalog.today(c)
         if (Prefs.knownLive.isNotEmpty() || Prefs.uploaderName.isNotEmpty()) {
             val approved = Remote.newlyApproved()
             if (approved > 0) notifyApproved(c, approved)
         }
         var changed = false
-        if (Prefs.autoSet != 0) {
+        if (Prefs.autoSet != 0 && today != null) {
             try {
-                val full = Walls.renderFull(c, style, seed)
-                Walls.set(c, full, Prefs.autoSet)
-                full.recycle()
-                changed = true
+                val full = Catalog.full(c, today)
+                if (full != null) { Walls.set(c, full, Prefs.autoSet); changed = true }
             } catch (_: Exception) { }
         }
-        if (Prefs.remind) notify(c, style, seed, changed, added)
+        if (Prefs.remind && today != null) notify(c, today, changed, added)
     }
 
-    private fun notify(c: Context, style: Int, seed: Long, changed: Boolean, added: Int) {
+    private fun notify(c: Context, today: Wall, changed: Boolean, added: Int) {
         if (Build.VERSION.SDK_INT >= 33 &&
             c.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return
         ensureChannel(c)
-        val full: Bitmap = Art.render(720, 1440, style, seed, Prefs.tamil, Prefs.showText)
-        // the motifs sit in the middle-low part of the picture: crop that for the notification
-        val pic = Bitmap.createBitmap(full, 0, 620, 720, 360)
-        val icon = Bitmap.createBitmap(full, 120, 560, 480, 480)
+        // the small picture is enough for a notification; the middle of a tall photo is where the subject usually is
+        val thumb: Bitmap? = try { Catalog.thumb(c, today, 360) } catch (e: Exception) { null }
+        val pic = thumb?.let { Bitmap.createBitmap(it, 0, (it.height - it.width / 2) / 2, it.width, it.width / 2) }
+        val icon = thumb?.let { val s = minOf(it.width, it.height); Bitmap.createBitmap(it, 0, (it.height - s) / 2, s, s) }
         val monday = Today.isMonday()
         val days = Festival.daysLeft()
         val title = when {
@@ -82,14 +80,14 @@ object Daily {
         val text = if (added > 0) L.t("$added புது சிவன் படங்கள் வந்திருக்கு. தொட்டுப் பாருங்க", "$added new Shiva wallpapers just came in. Tap to see")
             else L.t("தொட்டுப் பாருங்க, குடும்ப குரூப்புக்கும் அனுப்புங்க", "Tap to see it, and send it to the family group")
         val open = PendingIntent.getActivity(c, 1, Intent(c, ViewerActivity::class.java)
-            .putExtra("ids", arrayOf(Wall(style, seed).id)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
+            .putExtra("ids", arrayOf(today.id)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        val n = Notification.Builder(c, CHANNEL)
+        val b = Notification.Builder(c, CHANNEL)
             .setSmallIcon(R.drawable.ic_notif)
             .setContentTitle(title)
             .setContentText(text)
-            .setLargeIcon(icon)
-            .setStyle(Notification.BigPictureStyle().bigPicture(pic).setSummaryText(text))
+        if (pic != null && icon != null) b.setLargeIcon(icon).setStyle(Notification.BigPictureStyle().bigPicture(pic).setSummaryText(text))
+        val n = b
             .setColor(col("#C8341E"))
             .setContentIntent(open)
             .setAutoCancel(true)
