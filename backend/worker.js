@@ -1,19 +1,29 @@
-// Sivam wallpapers API + admin upload page.
+// Sivam wallpapers API + admin page.
 // Bindings: DB (D1 sivam-walls), IMAGES (Workers KV sivam-images), secret ADMIN_KEY.
 // Images live in KV, not R2: KV is in the free plan and can never bill (over a limit it just errors).
 //
+// Anyone can upload from the app; nothing is public until the admin approves it.
+// status: pending -> live (approved) | removed;  live <-> hidden;  3 reports send a live one back to pending.
+//
 // Public:
 //   GET  /api/walls              live wallpapers, newest first
-//   GET  /img/thumb/<id>.jpg     360px wide thumbnail
-//   GET  /img/full/<id>.jpg      full image (long side <= 2560)
+//   GET  /img/thumb/<id>.jpg     360px wide thumbnail (live only, or ?k=<admin key>)
+//   GET  /img/full/<id>.jpg      full image, long side <= 2560
+//   POST /api/upload             multipart: full, thumb, w, h, category, title, name, device, rights=yes
+//   GET  /api/mine?device=...    this phone's uploads and their status
+//   POST /api/report             {id, device}
 // Admin (header X-Admin-Key):
-//   GET  /admin                  upload page (single or bulk)
-//   GET  /admin/api/list         everything, hidden ones too
-//   POST /admin/api/upload       multipart: full, thumb, title, category, w, h
-//   POST /admin/api/toggle       {id}  show / hide
-//   POST /admin/api/delete       {id}
+//   GET  /admin                  review queue, upload (single or bulk), library
+//   GET  /admin/api/list
+//   POST /admin/api/upload       same as public upload but goes live at once
+//   POST /admin/api/approve      {id}
+//   POST /admin/api/hide         {id}  live <-> hidden
+//   POST /admin/api/remove       {id}  deletes the images, uploader sees "removed"
 
 const CATEGORIES = ["shiva", "lingam", "nataraja", "temple", "kailash", "quotes"];
+const DEVICE_DAILY = 5;      // uploads per phone per day
+const IP_DAILY = 15;         // uploads per network per day
+const REPORTS_TO_REVIEW = 3; // reports that send a live wallpaper back to review
 
 export default {
   async fetch(req, env) {
@@ -21,14 +31,18 @@ export default {
     const p = url.pathname;
     try {
       if (req.method === "GET" && p === "/api/walls") return walls(env);
-      if (req.method === "GET" && p.startsWith("/img/")) return image(env, p);
+      if (req.method === "GET" && p.startsWith("/img/")) return image(env, p, url, req);
+      if (req.method === "POST" && p === "/api/upload") return upload(req, env, false);
+      if (req.method === "GET" && p === "/api/mine") return mine(env, url);
+      if (req.method === "POST" && p === "/api/report") return report(req, env);
       if (req.method === "GET" && (p === "/admin" || p === "/admin/")) return html(ADMIN_PAGE);
       if (p.startsWith("/admin/api/")) {
-        if (!authed(req, env)) return json({ error: "wrong key" }, 401);
+        if (!authed(req.headers.get("x-admin-key"), env)) return json({ error: "wrong key" }, 401);
         if (req.method === "GET" && p === "/admin/api/list") return list(env);
-        if (req.method === "POST" && p === "/admin/api/upload") return upload(req, env);
-        if (req.method === "POST" && p === "/admin/api/toggle") return toggle(req, env);
-        if (req.method === "POST" && p === "/admin/api/delete") return remove(req, env);
+        if (req.method === "POST" && p === "/admin/api/upload") return upload(req, env, true);
+        if (req.method === "POST" && p === "/admin/api/approve") return setStatus(req, env, "approve");
+        if (req.method === "POST" && p === "/admin/api/hide") return setStatus(req, env, "hide");
+        if (req.method === "POST" && p === "/admin/api/remove") return removeWall(req, env);
       }
       if (p === "/") return new Response("Sivam API", { headers: { "content-type": "text/plain" } });
       return json({ error: "not found" }, 404);
@@ -45,8 +59,8 @@ function html(s) {
   return new Response(s, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
 }
 
-function authed(req, env) {
-  const got = req.headers.get("x-admin-key") || "";
+function authed(got, env) {
+  got = got || "";
   const want = env.ADMIN_KEY || "";
   if (!want || got.length !== want.length) return false;
   let diff = 0;
@@ -54,27 +68,36 @@ function authed(req, env) {
   return diff === 0;
 }
 
+const validId = (s) => /^[a-z0-9]{6,32}$/.test(s);
+const validDevice = (s) => /^[a-z0-9-]{16,40}$/.test(s);
+
+async function ipHash(req, env) {
+  const ip = req.headers.get("cf-connecting-ip") || "";
+  const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(ip + "|" + (env.ADMIN_KEY || "")));
+  return [...new Uint8Array(d)].slice(0, 8).map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
 async function walls(env) {
   const { results } = await env.DB.prepare(
-    "SELECT id, title, category, w, h, created_at FROM walls WHERE live = 1 ORDER BY created_at DESC LIMIT 1000"
+    "SELECT id, title, category, w, h, created_at, by_name FROM walls WHERE status = 'live' ORDER BY created_at DESC LIMIT 1000"
   ).all();
   return json({ walls: results, now: Date.now() }, 200, { "cache-control": "public, max-age=300" });
 }
 
-async function image(env, p) {
+async function image(env, p, url, req) {
   const m = p.match(/^\/img\/(thumb|full)\/([a-z0-9]{6,32})\.jpg$/);
   if (!m) return json({ error: "bad path" }, 404);
+  const admin = authed(url.searchParams.get("k"), env);
+  if (!admin) {
+    const row = await env.DB.prepare("SELECT status FROM walls WHERE id = ?").bind(m[2]).first();
+    if (!row || row.status !== "live") return json({ error: "not found" }, 404);
+  }
   // cacheTtl keeps hot images at the edge so KV reads stay low
   const body = await env.IMAGES.get(`${m[1]}/${m[2]}.jpg`, { type: "arrayBuffer", cacheTtl: 86400 });
   if (!body) return json({ error: "not found" }, 404);
   return new Response(body, {
-    headers: { "content-type": "image/jpeg", "cache-control": "public, max-age=31536000, immutable" },
+    headers: { "content-type": "image/jpeg", "cache-control": admin ? "private, no-store" : "public, max-age=31536000, immutable" },
   });
-}
-
-async function list(env) {
-  const { results } = await env.DB.prepare("SELECT * FROM walls ORDER BY created_at DESC LIMIT 2000").all();
-  return json({ walls: results });
 }
 
 function newId() {
@@ -83,37 +106,95 @@ function newId() {
   return t + r;
 }
 
-async function upload(req, env) {
+function cleanText(v, max) {
+  return String(v || "").replace(/[\u0000-\u001f\u007f<>]/g, "").trim().slice(0, max);
+}
+
+async function upload(req, env, asAdmin) {
   const form = await req.formData();
   const full = form.get("full");
   const thumb = form.get("thumb");
   if (!(full instanceof File) || !(thumb instanceof File)) return json({ error: "full and thumb files are required" }, 400);
-  if (full.size > 6 * 1024 * 1024) return json({ error: "image over 6 MB after resizing" }, 400);
+  if (full.size > (asAdmin ? 6 : 4) * 1024 * 1024) return json({ error: "image too big after resizing" }, 400);
+  if (thumb.size > 300 * 1024) return json({ error: "thumbnail too big" }, 400);
   const w = parseInt(form.get("w"), 10), h = parseInt(form.get("h"), 10);
   if (!(w > 0 && h > 0)) return json({ error: "missing size" }, 400);
+  if (!asAdmin && (h < w || w < 540 || h < 900)) return json({ error: "needs a portrait photo, at least 540 x 900" }, 400);
   let category = String(form.get("category") || "shiva");
   if (!CATEGORIES.includes(category)) category = "shiva";
-  const title = String(form.get("title") || "").slice(0, 80);
+  const title = cleanText(form.get("title"), 80);
+  let name = "", device = "", ip = "";
+  if (!asAdmin) {
+    if (String(form.get("rights")) !== "yes") return json({ error: "please confirm you have the right to share this photo" }, 400);
+    device = String(form.get("device") || "");
+    if (!validDevice(device)) return json({ error: "bad device" }, 400);
+    name = cleanText(form.get("name"), 30);
+    ip = await ipHash(req, env);
+    const since = Date.now() - 86400000;
+    const byDev = await env.DB.prepare("SELECT COUNT(*) AS n FROM walls WHERE by_device = ? AND created_at > ?").bind(device, since).first();
+    if (byDev.n >= DEVICE_DAILY) return json({ error: "limit", message: `You can upload ${DEVICE_DAILY} a day. Please try tomorrow.` }, 429);
+    const byIp = await env.DB.prepare("SELECT COUNT(*) AS n FROM walls WHERE ip_hash = ? AND created_at > ?").bind(ip, since).first();
+    if (byIp.n >= IP_DAILY) return json({ error: "limit", message: "Too many uploads from this network today. Please try tomorrow." }, 429);
+  } else {
+    name = cleanText(form.get("name"), 30);
+  }
   const id = newId();
   await env.IMAGES.put(`full/${id}.jpg`, await full.arrayBuffer());
   await env.IMAGES.put(`thumb/${id}.jpg`, await thumb.arrayBuffer());
-  await env.DB.prepare("INSERT INTO walls (id, title, category, w, h, bytes, created_at, live) VALUES (?, ?, ?, ?, ?, ?, ?, 1)")
-    .bind(id, title, category, w, h, full.size, Date.now()).run();
-  return json({ ok: true, id });
+  const status = asAdmin ? "live" : "pending";
+  await env.DB.prepare(
+    "INSERT INTO walls (id, title, category, w, h, bytes, created_at, live, status, by_name, by_device, ip_hash, reports) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)"
+  ).bind(id, title, category, w, h, full.size, Date.now(), asAdmin ? 1 : 0, status, name, device, ip).run();
+  return json({ ok: true, id, status });
 }
 
-async function toggle(req, env) {
-  const { id } = await req.json();
-  await env.DB.prepare("UPDATE walls SET live = 1 - live WHERE id = ?").bind(String(id)).run();
+async function mine(env, url) {
+  const device = String(url.searchParams.get("device") || "");
+  if (!validDevice(device)) return json({ error: "bad device" }, 400);
+  const { results } = await env.DB.prepare(
+    "SELECT id, title, category, status, created_at FROM walls WHERE by_device = ? ORDER BY created_at DESC LIMIT 50"
+  ).bind(device).all();
+  return json({ walls: results.map((r) => ({ ...r, status: r.status === "hidden" ? "live" : r.status })) }, 200, { "cache-control": "no-store" });
+}
+
+async function report(req, env) {
+  const { id, device } = await req.json();
+  if (!validId(String(id)) || !validDevice(String(device))) return json({ error: "bad request" }, 400);
+  const ins = await env.DB.prepare("INSERT OR IGNORE INTO reports (id, device, created_at) VALUES (?, ?, ?)").bind(id, device, Date.now()).run();
+  if (ins.meta && ins.meta.changes > 0) {
+    await env.DB.prepare("UPDATE walls SET reports = reports + 1 WHERE id = ?").bind(id).run();
+    await env.DB.prepare("UPDATE walls SET status = 'pending', live = 0 WHERE id = ? AND status = 'live' AND reports >= ?").bind(id, REPORTS_TO_REVIEW).run();
+  }
   return json({ ok: true });
 }
 
-async function remove(req, env) {
+async function list(env) {
+  const { results } = await env.DB.prepare(
+    "SELECT id, title, category, w, h, bytes, created_at, status, by_name, reports FROM walls WHERE status != 'removed' ORDER BY created_at DESC LIMIT 2000"
+  ).all();
+  return json({ walls: results });
+}
+
+async function setStatus(req, env, action) {
+  const { id } = await req.json();
+  const sid = String(id);
+  if (action === "approve") {
+    await env.DB.prepare("UPDATE walls SET status = 'live', live = 1, reports = 0 WHERE id = ?").bind(sid).run();
+    await env.DB.prepare("DELETE FROM reports WHERE id = ?").bind(sid).run();
+  } else {
+    await env.DB.prepare(
+      "UPDATE walls SET status = CASE status WHEN 'live' THEN 'hidden' WHEN 'hidden' THEN 'live' ELSE status END, live = CASE status WHEN 'hidden' THEN 1 ELSE 0 END WHERE id = ?"
+    ).bind(sid).run();
+  }
+  return json({ ok: true });
+}
+
+async function removeWall(req, env) {
   const { id } = await req.json();
   const sid = String(id);
   await env.IMAGES.delete(`full/${sid}.jpg`);
   await env.IMAGES.delete(`thumb/${sid}.jpg`);
-  await env.DB.prepare("DELETE FROM walls WHERE id = ?").bind(sid).run();
+  await env.DB.prepare("UPDATE walls SET status = 'removed', live = 0 WHERE id = ?").bind(sid).run();
   return json({ ok: true });
 }
 
@@ -146,6 +227,7 @@ select,input[type=text],input[type=password]{border:1.5px solid var(--ink);borde
 .st{font-size:13px;color:var(--muted)}
 .st.ok{color:var(--leaf)} .st.err{color:var(--red)}
 .item.hidden img{opacity:.35}
+.flag{display:inline-block;background:var(--red);color:var(--paper);font-size:12px;border-radius:3px;padding:1px 6px;margin-left:4px}
 .lib .act{display:flex;gap:6px} .lib .act button{padding:4px 8px;font-size:13px;flex:1}
 #login{max-width:420px;margin:70px auto;padding:0 22px}
 .bar{height:6px;background:var(--rule);border-radius:3px;overflow:hidden;flex:1;min-width:160px}
@@ -160,6 +242,10 @@ select,input[type=text],input[type=password]{border:1.5px solid var(--ink);borde
 <div id="app" hidden>
 <header><h1>Sivam admin</h1><small id="count"></small><span style="flex:1"></span><button id="logout">Lock</button></header>
 <main>
+  <h2 id="revH">Waiting for review</h2>
+  <p class="st">Uploads from the app wait here. Approve puts it in everyone's app. Remove deletes it, and the uploader sees "removed".</p>
+  <div class="queue lib" id="review"></div>
+
   <h2>Upload</h2>
   <div id="drop"><b>Drop one photo or a whole batch here</b><br><span class="st">or tap to pick. Portrait JPG/PNG/WebP, at least 720 x 1280. Big ones are resized to 2560 px.</span>
     <input id="files" type="file" accept="image/*" multiple hidden></div>
@@ -172,7 +258,7 @@ select,input[type=text],input[type=password]{border:1.5px solid var(--ink);borde
   <div class="queue" id="queue"></div>
 
   <h2>Live in the app</h2>
-  <p class="st">Hide takes it out of the app (phones pick it up within a few hours). Delete removes it for good.</p>
+  <p class="st">Hide takes it out of the app for now, Show brings it back. Remove deletes it. Phones pick up changes within a few hours.</p>
   <div class="queue lib" id="lib"></div>
 </main></div>
 <script>
@@ -258,19 +344,31 @@ $("#upAll").onclick=async()=>{
   loadLib();
 };
 
+function card(w, buttons){
+  const d=document.createElement("div");d.className="item"+(w.status==="hidden"?" hidden":"");
+  const cat=(CATS.find(c=>c[0]===w.category)||["",w.category])[1];
+  d.innerHTML='<img loading="lazy"><div class="f"><b style="font-size:14px"></b><span class="st"></span><div class="act"></div></div>';
+  d.querySelector("img").src="/img/thumb/"+w.id+".jpg?k="+encodeURIComponent(KEY);
+  d.querySelector("b").textContent=w.title||"(no title)";
+  const st=d.querySelector(".st");
+  st.textContent=cat+", "+(w.by_name?"by "+w.by_name+", ":"")+new Date(w.created_at).toLocaleDateString()+(w.status==="hidden"?", hidden":"");
+  if(w.reports>0){const f=document.createElement("span");f.className="flag";f.textContent=w.reports+" report"+(w.reports>1?"s":"");st.appendChild(f)}
+  const act=d.querySelector(".act");
+  for(const [label,fn,cls] of buttons){const b=document.createElement("button");b.textContent=label;if(cls)b.className=cls;b.onclick=async()=>{b.disabled=true;try{await fn()}catch(e){alert(e.message)}loadLib()};act.appendChild(b)}
+  return d;
+}
+const post=(path,id)=>api(path,{method:"POST",body:JSON.stringify({id})});
 async function loadLib(){
-  const j=await api("/admin/api/list");const lib=$("#lib");lib.innerHTML="";
-  const live=j.walls.filter(w=>w.live).length;$("#count").textContent=live+" live, "+(j.walls.length-live)+" hidden";
-  for(const w of j.walls){
-    const d=document.createElement("div");d.className="item"+(w.live?"":" hidden");
-    const cat=(CATS.find(c=>c[0]===w.category)||["",w.category])[1];
-    d.innerHTML='<img loading="lazy" src="/img/thumb/'+w.id+'.jpg"><div class="f"><b style="font-size:14px"></b><span class="st"></span><div class="act"><button data-a="t">'+(w.live?"Hide":"Show")+'</button><button data-a="d">Delete</button></div></div>';
-    d.querySelector("b").textContent=w.title||"(no title)";
-    d.querySelector(".st").textContent=cat+", "+new Date(w.created_at).toLocaleDateString()+(w.live?"":", hidden");
-    d.querySelector('[data-a="t"]').onclick=async()=>{await api("/admin/api/toggle",{method:"POST",body:JSON.stringify({id:w.id})});loadLib()};
-    d.querySelector('[data-a="d"]').onclick=async()=>{if(!confirm("Delete this wallpaper for good?"))return;await api("/admin/api/delete",{method:"POST",body:JSON.stringify({id:w.id})});loadLib()};
-    lib.appendChild(d);
-  }
+  const j=await api("/admin/api/list");
+  const pending=j.walls.filter(w=>w.status==="pending"), shown=j.walls.filter(w=>w.status!=="pending");
+  const live=shown.filter(w=>w.status==="live").length;
+  $("#count").textContent=pending.length+" to review, "+live+" live, "+(shown.length-live)+" hidden";
+  $("#revH").textContent="Waiting for review ("+pending.length+")";
+  const rev=$("#review");rev.innerHTML="";
+  if(!pending.length){rev.innerHTML='<p class="st">Nothing waiting. New uploads from the app will show up here.</p>'}
+  for(const w of pending) rev.appendChild(card(w,[["Approve",()=>post("/admin/api/approve",w.id),"go"],["Remove",async()=>{if(!confirm("Remove this upload?"))throw new Error("Cancelled");await post("/admin/api/remove",w.id)}]]));
+  const lib=$("#lib");lib.innerHTML="";
+  for(const w of shown) lib.appendChild(card(w,[[w.status==="live"?"Hide":"Show",()=>post("/admin/api/hide",w.id)],["Remove",async()=>{if(!confirm("Remove this wallpaper for good?"))throw new Error("Cancelled");await post("/admin/api/remove",w.id)}]]));
 }
 drawQueue();start();
 </script></body></html>`;

@@ -107,8 +107,8 @@ class SettingsActivity : Activity() {
 
         list.addView(TextView(this).apply {
             text = L.t(
-                "புது படங்களை இறக்க மட்டும் இன்டர்நெட் பயன்படுகிறது. பார்த்த படங்கள் போனில் சேமிக்கப்படுவதால் இன்டர்நெட் இல்லாமலும் தெரியும். உங்க பற்றி எதுவும் சேகரிக்கப்படுவதில்லை, லாகின் தேவையில்லை.",
-                "Internet is used only to download new wallpapers. Ones you've seen are kept on the phone, so they work offline too. Nothing about you is collected and there's no login.")
+                "புது படங்களை இறக்க மட்டும் இன்டர்நெட் பயன்படுகிறது. பார்த்த படங்கள் போனில் சேமிக்கப்படுவதால் இன்டர்நெட் இல்லாமலும் தெரியும். லாகின் தேவையில்லை. நீங்க படம் அனுப்பினால் மட்டும், அந்தப் படமும் நீங்க எழுதிய பெயரும் சரிபார்க்க எங்களுக்கு வரும்.",
+                "Internet is used only to download new wallpapers. Ones you've seen are kept on the phone, so they work offline too. There's no login. Only if you send a picture, that picture and the name you type come to us for review.")
             textSize = 15f; setTextColor(getColor(R.color.muted)); setLineSpacing(0f, 1.25f)
             setPadding(dp(20), dp(20), dp(20), dp(4))
         })

@@ -1,0 +1,10 @@
+ALTER TABLE walls ADD COLUMN status TEXT NOT NULL DEFAULT 'live';
+ALTER TABLE walls ADD COLUMN by_name TEXT NOT NULL DEFAULT '';
+ALTER TABLE walls ADD COLUMN by_device TEXT NOT NULL DEFAULT '';
+ALTER TABLE walls ADD COLUMN ip_hash TEXT NOT NULL DEFAULT '';
+ALTER TABLE walls ADD COLUMN reports INTEGER NOT NULL DEFAULT 0;
+UPDATE walls SET status = CASE live WHEN 1 THEN 'live' ELSE 'hidden' END;
+CREATE INDEX IF NOT EXISTS walls_status_created ON walls (status, created_at DESC);
+CREATE INDEX IF NOT EXISTS walls_device_created ON walls (by_device, created_at);
+CREATE INDEX IF NOT EXISTS walls_ip_created ON walls (ip_hash, created_at);
+CREATE TABLE IF NOT EXISTS reports (id TEXT NOT NULL, device TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY (id, device));

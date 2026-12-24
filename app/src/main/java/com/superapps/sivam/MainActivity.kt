@@ -61,6 +61,9 @@ class MainActivity : Activity() {
         header.findViewById<View>(R.id.settings).setOnClickListener {
             startActivity(Intent(this, SettingsActivity::class.java))
         }
+        header.findViewById<View>(R.id.uploadBtn).setOnClickListener {
+            startActivity(Intent(this, UploadActivity::class.java))
+        }
         header.findViewById<View>(R.id.todayCard).setOnClickListener { ViewerActivity.open(this, listOf(Catalog.today()), 0) }
         header.findViewById<View>(R.id.todaySet).setOnClickListener { Actions.askWhere(this, Catalog.today()) }
 
@@ -104,6 +107,7 @@ class MainActivity : Activity() {
     private fun bindHeader() {
         header.findViewById<TextView>(R.id.appTitle).text = L.t("சிவம்", "Sivam")
         header.findViewById<TextView>(R.id.dateLine).text = Today.label()
+        header.findViewById<TextView>(R.id.uploadBtn).text = L.t("அனுப்பு", "Upload")
 
         val cd = header.findViewById<View>(R.id.countdown)
         val days = Festival.daysLeft()

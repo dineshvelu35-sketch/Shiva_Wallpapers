@@ -72,6 +72,10 @@ class ViewerActivity : Activity() {
 
         findViewById<View>(R.id.back).setOnClickListener { finish() }
         findViewById<View>(R.id.damaruBtn).setOnClickListener { shake() }
+        findViewById<TextView>(R.id.reportBtn).apply {
+            text = L.t("புகார்", "Report")
+            setOnClickListener { askReport() }
+        }
         findViewById<View>(R.id.likeBtn).setOnClickListener { like() }
         findViewById<View>(R.id.setBtn).setOnClickListener { Actions.askWhere(this, wall, current) }
         findViewById<View>(R.id.saveBtn).setOnClickListener { Actions.save(this, wall, current) }
@@ -122,8 +126,14 @@ class ViewerActivity : Activity() {
 
     private fun show() {
         findViewById<TextView>(R.id.title).text = Catalog.title(this, wall)
-        findViewById<TextView>(R.id.counter).text =
-            if (shaken > 0) L.t("புதுசு", "new") else if (walls.size > 1) "${index + 1} / ${walls.size}" else L.t("இன்று", "today")
+        val by = wall.photo?.let { Remote.find(this, it)?.byName }.orEmpty()
+        findViewById<TextView>(R.id.counter).text = when {
+            by.isNotBlank() -> L.t("அனுப்பியவர்: $by", "by $by")
+            shaken > 0 -> L.t("புதுசு", "new")
+            walls.size > 1 -> "${index + 1} / ${walls.size}"
+            else -> L.t("இன்று", "today")
+        }
+        findViewById<View>(R.id.reportBtn).visibility = if (wall.photo != null) View.VISIBLE else View.GONE
         bindLike()
         val id = ++renderId
         val w = wall
@@ -165,6 +175,27 @@ class ViewerActivity : Activity() {
         } else Wall(wall.style, walls[index].seed * 31 + shaken)
         current = null
         show()
+    }
+
+    /** Users can flag a bad upload; three reports send it back for the admin to review. */
+    private fun askReport() {
+        val id = wall.photo ?: return
+        android.app.AlertDialog.Builder(this)
+            .setTitle(L.t("இந்தப் படத்தில் ஏதாவது தப்பா?", "Something wrong with this picture?"))
+            .setMessage(L.t("தவறான படம், வேறு ஒருவரின் படம், அல்லது சிவனுக்குத் தொடர்பில்லாதது என்றால் புகார் செய்யுங்க. நாங்கள் பார்த்து நீக்குவோம்.",
+                "Report it if it's offensive, someone else's work, or not about Shiva. We'll check it and take it down."))
+            .setPositiveButton(L.t("புகார் செய்", "Report")) { _, _ ->
+                Actions.bg {
+                    val ok = Remote.report(id)
+                    Actions.ui {
+                        android.widget.Toast.makeText(this,
+                            if (ok) L.t("நன்றி. நாங்கள் பார்க்கிறோம்", "Thanks. We'll take a look") else L.t("அனுப்ப முடியலை, இன்டர்நெட் பாருங்க", "Couldn't send, check your internet"),
+                            android.widget.Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+            .setNegativeButton(L.t("வேண்டாம்", "Cancel"), null)
+            .show()
     }
 
     private fun like() {

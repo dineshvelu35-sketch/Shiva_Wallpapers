@@ -46,6 +46,10 @@ object Daily {
         Prefs.init(c)
         val style = Today.style(); val seed = Today.seed()
         val added = Remote.sync(c)
+        if (Prefs.knownLive.isNotEmpty() || Prefs.uploaderName.isNotEmpty()) {
+            val approved = Remote.newlyApproved()
+            if (approved > 0) notifyApproved(c, approved)
+        }
         var changed = false
         if (Prefs.autoSet != 0) {
             try {
@@ -92,6 +96,22 @@ object Daily {
             .build()
         c.getSystemService(NotificationManager::class.java).notify(1, n)
     }
+}
+
+/** "Your picture is in the app now" - the moment people share the app with friends. */
+private fun notifyApproved(c: Context, n: Int) {
+    if (Build.VERSION.SDK_INT >= 33 &&
+        c.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return
+    Daily.ensureChannel(c)
+    val open = PendingIntent.getActivity(c, 3, Intent(c, UploadActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+    val n2 = Notification.Builder(c, "morning")
+        .setSmallIcon(R.drawable.ic_notif)
+        .setContentTitle(L.t("உங்க படம் இப்போ எல்லோர் ஆப்பிலும்!", "Your picture is in everyone's app now!"))
+        .setContentText(L.t("$n படம் சேர்க்கப்பட்டது. நண்பர்களுக்கும் சொல்லுங்க", "$n added. Tell your friends to look for it"))
+        .setColor(col("#1F6B3F"))
+        .setContentIntent(open).setAutoCancel(true).build()
+    c.getSystemService(NotificationManager::class.java).notify(2, n2)
 }
 
 class MorningReceiver : BroadcastReceiver() {

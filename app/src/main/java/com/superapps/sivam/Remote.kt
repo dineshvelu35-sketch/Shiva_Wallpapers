@@ -9,7 +9,10 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /** One uploaded photo from the admin page. */
-data class Photo(val id: String, val title: String, val category: String, val w: Int, val h: Int, val createdAt: Long)
+data class Photo(val id: String, val title: String, val category: String, val w: Int, val h: Int, val createdAt: Long, val byName: String = "")
+
+/** One of my own uploads and where it stands: pending, live or removed. */
+data class MyUpload(val id: String, val title: String, val category: String, val status: String, val createdAt: Long)
 
 /**
  * Uploaded wallpapers. The list and every image the phone has seen are kept on disk,
@@ -52,7 +55,7 @@ object Remote {
             val o = arr.getJSONObject(i)
             val id = o.optString("id")
             if (!id.matches(Regex("[a-z0-9]{6,32}"))) continue
-            out.add(Photo(id, o.optString("title"), o.optString("category", "shiva"), o.optInt("w"), o.optInt("h"), o.optLong("created_at")))
+            out.add(Photo(id, o.optString("title"), o.optString("category", "shiva"), o.optInt("w"), o.optInt("h"), o.optLong("created_at"), o.optString("by_name")))
         }
         return out
     }
@@ -89,6 +92,78 @@ object Remote {
             if (f.name != "list.json" && id !in keep) f.delete()
         }
         return added
+    }
+
+    /** This phone's uploads, newest first. Null when offline. */
+    fun mine(): List<MyUpload>? {
+        val bytes = get("$API/api/mine?device=${Prefs.deviceId}") ?: return null
+        return try {
+            val arr = JSONObject(String(bytes, Charsets.UTF_8)).getJSONArray("walls")
+            (0 until arr.length()).map {
+                val o = arr.getJSONObject(it)
+                MyUpload(o.optString("id"), o.optString("title"), o.optString("category"), o.optString("status"), o.optLong("created_at"))
+            }
+        } catch (e: Exception) { null }
+    }
+
+    /** How many of my uploads went live since we last looked. */
+    fun newlyApproved(): Int {
+        val mine = mine() ?: return 0
+        val known = Prefs.knownLive.split(",").filter { it.isNotBlank() }.toHashSet()
+        val live = mine.filter { it.status == "live" }.map { it.id }
+        val fresh = live.count { it !in known }
+        Prefs.knownLive = live.joinToString(",")
+        return fresh
+    }
+
+    fun report(id: String): Boolean = post("$API/api/report", "{\"id\":\"$id\",\"device\":\"${Prefs.deviceId}\"}".toByteArray(), "application/json") != null
+
+    private fun post(url: String, body: ByteArray, type: String): Pair<Int, String>? {
+        var conn: HttpURLConnection? = null
+        return try {
+            conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"; doOutput = true
+                connectTimeout = 15_000; readTimeout = 60_000
+                setRequestProperty("Content-Type", type)
+                setRequestProperty("User-Agent", "Sivam-Android")
+                setFixedLengthStreamingMode(body.size)
+            }
+            conn.outputStream.use { it.write(body) }
+            val code = conn.responseCode
+            val text = (if (code < 400) conn.inputStream else conn.errorStream)?.use { String(it.readBytes(), Charsets.UTF_8) } ?: ""
+            code to text
+        } catch (e: Exception) {
+            null
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
+    /** Result of one upload: ok, or a message to show. */
+    data class UploadResult(val ok: Boolean, val message: String)
+
+    /** Sends one prepared photo. It waits for review before anyone else sees it. */
+    fun upload(full: ByteArray, thumb: ByteArray, w: Int, h: Int, category: String, title: String, name: String): UploadResult {
+        val b = "----sivam" + System.nanoTime()
+        val out = java.io.ByteArrayOutputStream()
+        fun field(k: String, v: String) {
+            out.write("--$b\r\nContent-Disposition: form-data; name=\"$k\"\r\n\r\n".toByteArray()); out.write(v.toByteArray()); out.write("\r\n".toByteArray())
+        }
+        fun file(k: String, data: ByteArray) {
+            out.write("--$b\r\nContent-Disposition: form-data; name=\"$k\"; filename=\"$k.jpg\"\r\nContent-Type: image/jpeg\r\n\r\n".toByteArray())
+            out.write(data); out.write("\r\n".toByteArray())
+        }
+        file("full", full); file("thumb", thumb)
+        field("w", w.toString()); field("h", h.toString())
+        field("category", category); field("title", title); field("name", name)
+        field("device", Prefs.deviceId); field("rights", "yes")
+        out.write("--$b--\r\n".toByteArray())
+        val r = post("$API/api/upload", out.toByteArray(), "multipart/form-data; boundary=$b")
+            ?: return UploadResult(false, L.t("இன்டர்நெட் இல்லை போல. மீண்டும் முயற்சி செய்யுங்க", "Looks like there's no internet. Please try again"))
+        if (r.first == 200) return UploadResult(true, "")
+        if (r.first == 429) return UploadResult(false, L.t("ஒரு நாளைக்கு 5 படங்கள் தான். நாளை மீண்டும் அனுப்புங்க", "You can upload 5 a day. Please try again tomorrow"))
+        val err = try { JSONObject(r.second).optString("error") } catch (e: Exception) { "" }
+        return UploadResult(false, L.t("அனுப்ப முடியலை", "Couldn't upload") + if (err.isNotBlank()) " ($err)" else "")
     }
 
     private fun file(c: Context, id: String, full: Boolean) = File(dir(c), if (full) "${id}_f.jpg" else "${id}_t.jpg")

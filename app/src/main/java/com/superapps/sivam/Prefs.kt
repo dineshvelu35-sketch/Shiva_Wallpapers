@@ -54,6 +54,26 @@ object Prefs {
         get() = sp.getString("liked", "") ?: ""
         set(v) = sp.edit().putString("liked", v).apply()
 
+    /** Random id for this install, used only to count uploads per phone and show "My uploads". */
+    val deviceId: String
+        get() {
+            var id = sp.getString("deviceId", null)
+            if (id == null) {
+                id = java.util.UUID.randomUUID().toString()
+                sp.edit().putString("deviceId", id).apply()
+            }
+            return id
+        }
+
+    var uploaderName: String
+        get() = sp.getString("uploaderName", "") ?: ""
+        set(v) = sp.edit().putString("uploaderName", v).apply()
+
+    /** ids of my uploads already known to be live, so we only celebrate new approvals once */
+    var knownLive: String
+        get() = sp.getString("knownLive", "") ?: ""
+        set(v) = sp.edit().putString("knownLive", v).apply()
+
     var setCount: Int
         get() = sp.getInt("setCount", 0)
         set(v) = sp.edit().putInt("setCount", v).apply()

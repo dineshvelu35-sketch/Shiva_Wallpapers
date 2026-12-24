@@ -35,6 +35,13 @@
             android:screenOrientation="portrait" />
 
         <activity
+            android:name=".UploadActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:theme="@style/SivamSettings"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
             android:name=".SettingsActivity"
             android:exported="false"
             android:screenOrientation="portrait"
