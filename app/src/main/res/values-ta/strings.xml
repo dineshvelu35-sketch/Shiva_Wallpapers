@@ -6,6 +6,8 @@
     <string name="tab_categories">வகைகள்</string>
     <string name="tab_favourites">பிடித்தவை</string>
     <string name="tab_settings">அமைப்புகள்</string>
+    <string name="upload">அனுப்பு</string>
+    <string name="close">மூடு</string>
     <string name="menu">மெனு</string>
     <string name="theme_toggle">வெளிச்சம் அல்லது இருட்டு</string>
     <string name="back">பின்னால்</string>

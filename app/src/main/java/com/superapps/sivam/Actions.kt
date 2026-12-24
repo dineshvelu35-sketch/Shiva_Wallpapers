@@ -2,7 +2,6 @@ package com.superapps.sivam
 
 import android.Manifest
 import android.app.Activity
-import android.app.AlertDialog
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Rect
@@ -28,13 +27,12 @@ object Actions {
         if (ready != null && !ready.isRecycled) ready else Remote.bitmap(a, w.photo, Size.HD, 4000)
 
     /** crop: the part of `ready` the person chose in the viewer (null = let the phone decide). */
-    fun askWhere(a: Activity, w: Wall, ready: Bitmap? = null, crop: Rect? = null) {
+    fun askWhere(a: BaseActivity, w: Wall, ready: Bitmap? = null, crop: Rect? = null) {
         if (!Walls.canSet(a)) { toast(a, R.string.not_supported); return }
-        val items = arrayOf(a.getString(R.string.home_screen), a.getString(R.string.lock_screen), a.getString(R.string.both))
-        AlertDialog.Builder(a)
-            .setTitle(R.string.set_where)
-            .setItems(items) { _, which -> set(a, w, which + 1, ready, crop) }
-            .setNegativeButton(R.string.cancel, null)
+        Sheet(a).title(a.getString(R.string.set_where))
+            .item(R.drawable.ic_home, a.getString(R.string.home_screen)) { set(a, w, 1, ready, crop) }
+            .item(R.drawable.ic_lock, a.getString(R.string.lock_screen)) { set(a, w, 2, ready, crop) }
+            .item(R.drawable.ic_both, a.getString(R.string.both)) { set(a, w, 3, ready, crop) }
             .show()
     }
 
@@ -59,18 +57,17 @@ object Actions {
     }
 
     /** Download: uses the quality picked in Settings, or asks. */
-    fun download(a: Activity, w: Wall) {
+    fun download(a: BaseActivity, w: Wall) {
         val p = Remote.find(a, w.photo)
         val has4k = p?.is4k == true
         val q = Prefs.quality
         if (q != 0) { save(a, w, if (q == 3 && !has4k) 2 else q); return }
-        val items = arrayOf(a.getString(R.string.q_hd), a.getString(R.string.q_fhd),
-            a.getString(if (has4k) R.string.q_4k else R.string.q_4k_na))
-        AlertDialog.Builder(a)
-            .setTitle(R.string.quality_title)
-            .setItems(items) { _, which -> save(a, w, if (which == 2 && !has4k) 2 else which + 1) }
-            .setNegativeButton(R.string.cancel, null)
-            .show()
+        val sheet = Sheet(a).title(a.getString(R.string.quality_title))
+            .item(R.drawable.ic_quality, a.getString(R.string.q_hd)) { save(a, w, 1) }
+            .item(R.drawable.ic_quality, a.getString(R.string.q_fhd)) { save(a, w, 2) }
+        if (has4k) sheet.item(R.drawable.ic_quality, a.getString(R.string.q_4k)) { save(a, w, 3) }
+        else sheet.message(a.getString(R.string.q_4k_na))
+        sheet.show()
     }
 
     /** quality: 1 = HD 720p, 2 = Full HD, 3 = 4K */
@@ -117,17 +114,15 @@ object Actions {
 
     /** Asked right after the first wallpaper is set, when it makes sense. */
     private fun offerMorning(a: Activity) {
-        if (Prefs.askedNotif) return
+        if (Prefs.askedNotif || a !is BaseActivity) return
         Prefs.askedNotif = true
-        AlertDialog.Builder(a)
-            .setTitle(R.string.offer_title)
-            .setMessage(R.string.offer_msg)
-            .setPositiveButton(R.string.offer_yes) { _, _ ->
+        Sheet(a).title(a.getString(R.string.offer_title)).message(a.getString(R.string.offer_msg))
+            .button(a.getString(R.string.offer_no)) { askNotif(a) }
+            .button(a.getString(R.string.offer_yes), primary = true) {
                 Prefs.autoSet = 3; Prefs.remind = true
                 Daily.schedule(a)
                 askNotif(a)
             }
-            .setNegativeButton(R.string.offer_no) { _, _ -> askNotif(a) }
             .show()
     }
 

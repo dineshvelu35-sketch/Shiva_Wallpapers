@@ -39,6 +39,7 @@ class UploadActivity : BaseActivity() {
     private lateinit var status: TextView
     private lateinit var catRow: LinearLayout
     private lateinit var mineBox: LinearLayout
+    private lateinit var mineHead: View
 
     private val uris = ArrayList<Uri>()
     private var category = "mahadev"
@@ -53,6 +54,8 @@ class UploadActivity : BaseActivity() {
         edgeToEdge(scroll) { t, b -> scroll.setPadding(0, t, 0, b) }
         build()
         loadMine()
+        // opened from "My uploads" in the menu: start at that list
+        if (intent.getBooleanExtra("mine", false)) scroll.postDelayed({ scroll.smoothScrollTo(0, mineHead.top) }, 250)
     }
 
     private fun label(res: Int) = text(getString(res), 15f, c(R.color.muted), true).apply { setPadding(dp(20), dp(20), dp(20), dp(6)) }
@@ -97,7 +100,8 @@ class UploadActivity : BaseActivity() {
         list.addView(status)
 
         list.addView(View(this).apply { setBackgroundColor(c(R.color.line)) }, lp(MATCH, dp(1)).apply { topMargin = dp(24) })
-        list.addView(text(getString(R.string.u_mine), 19f, c(R.color.ink), true).apply { setPadding(dp(20), dp(16), dp(20), dp(4)) })
+        mineHead = text(getString(R.string.u_mine), 19f, c(R.color.ink), true).apply { setPadding(dp(20), dp(16), dp(20), dp(4)) }
+        list.addView(mineHead)
         mineBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         list.addView(mineBox)
         list.addView(View(this), lp(1, dp(32)))

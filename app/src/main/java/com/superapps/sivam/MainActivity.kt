@@ -1,6 +1,5 @@
 package com.superapps.sivam
 
-import android.app.AlertDialog
 import android.app.TimePickerDialog
 import android.content.Intent
 import android.content.res.ColorStateList
@@ -28,6 +27,10 @@ class MainActivity : BaseActivity() {
     private lateinit var setBox: LinearLayout
     private lateinit var favAdapter: WallGridAdapter
     private var tab = 0
+    private lateinit var drawer: LinearLayout
+    private lateinit var scrim: View
+    private var drawerOpen = false
+    private var backCb: Any? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -46,7 +49,18 @@ class MainActivity : BaseActivity() {
             Prefs.theme = if (Look.isDark(this)) 1 else 2
             recreate()
         }
-        top.addView(menuBtn); top.addView(title, lp(0, WRAP, 1f)); top.addView(themeBtn)
+        val uploadBtn = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), 0, dp(14), 0)
+            background = ripple(round(c(R.color.surface), 20f, c(R.color.gold)), 20f)
+            isClickable = true; isFocusable = true; contentDescription = getString(R.string.s_upload)
+            addView(icon(R.drawable.ic_upload, c(R.color.gold), 18))
+            addView(text(getString(R.string.upload), 14f, c(R.color.gold), true).apply { setPadding(dp(6), 0, 0, 0) })
+            setOnClickListener { startActivity(Intent(this@MainActivity, UploadActivity::class.java)) }
+        }
+        top.addView(menuBtn); top.addView(title, lp(0, WRAP, 1f))
+        top.addView(uploadBtn, lp(WRAP, dp(40)).apply { marginEnd = dp(2) })
+        top.addView(themeBtn)
         root.addView(top, lp(MATCH, WRAP))
 
         // pages
@@ -83,10 +97,22 @@ class MainActivity : BaseActivity() {
             }
         }
         root.addView(nav, lp(MATCH, WRAP))
-        setContentView(root)
-        edgeToEdge(root) { t, b ->
+        val outer = FrameLayout(this)
+        outer.addView(root, FrameLayout.LayoutParams(MATCH, MATCH))
+        scrim = View(this).apply {
+            setBackgroundColor(0x73000000); alpha = 0f; visibility = View.GONE
+            isClickable = true; contentDescription = getString(R.string.close); setOnClickListener { closeDrawer() }
+        }
+        outer.addView(scrim, FrameLayout.LayoutParams(MATCH, MATCH))
+        drawer = buildDrawer()
+        val dw = minOf(dp(312), (resources.displayMetrics.widthPixels * 0.84f).toInt())
+        outer.addView(drawer, FrameLayout.LayoutParams(dw, MATCH))
+        drawer.translationX = -dw.toFloat() - dp(24); drawer.visibility = View.INVISIBLE
+        setContentView(outer)
+        edgeToEdge(outer) { t, b ->
             top.setPadding(dp(6), t + dp(4), dp(6), dp(4))
             nav.setPadding(0, 0, 0, b)
+            drawer.setPadding(0, t + dp(20), 0, b + dp(12))
         }
 
         buildHome(); buildCategories(); buildSettings(); refreshFavs()
@@ -129,16 +155,87 @@ class MainActivity : BaseActivity() {
         title.setTextColor(c(if (i == 0) R.color.gold else R.color.ink))
     }
 
-    private fun openMenu() {
-        val items = arrayOf(getString(R.string.s_upload), getString(R.string.s_credits), getString(R.string.s_refer), getString(R.string.s_more))
-        AlertDialog.Builder(this).setItems(items) { _, which ->
-            when (which) {
-                0 -> startActivity(Intent(this, UploadActivity::class.java))
-                1 -> startActivity(Intent(this, CreditsActivity::class.java))
-                2 -> Walls.shareApp(this)
-                else -> Walls.moreApps(this)
+    private fun openMenu() = openDrawer()
+
+    // ---------------- Side drawer ----------------
+
+    private fun buildDrawer(): LinearLayout {
+        val d = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; isClickable = true
+            background = GradientDrawable().apply {
+                setColor(c(R.color.surface))
+                val r = dpf(26f); cornerRadii = floatArrayOf(0f, 0f, r, r, r, r, 0f, 0f)
             }
-        }.show()
+            elevation = dpf(16f)
+        }
+        // header: the logo, the name and today's date
+        val head = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(22), 0, dp(22), dp(18)) }
+        head.addView(ImageView(this).apply {
+            setImageResource(R.mipmap.ic_launcher_bg); scaleType = ImageView.ScaleType.CENTER_CROP
+            background = round(c(R.color.logo_bg), 18f); clipToOutline = true
+            contentDescription = getString(R.string.app_name)
+        }, lp(dp(72), dp(72)))
+        head.addView(text(getString(R.string.app_name), 24f, c(R.color.gold), true).apply { setPadding(0, dp(12), 0, 0) })
+        head.addView(text(getString(R.string.mantra), 15f, c(R.color.ink)))
+        head.addView(text(Today.label(this), 13f, c(R.color.muted)).apply { setPadding(0, dp(2), 0, 0) })
+        d.addView(head)
+        d.addView(goldButton(getString(R.string.s_upload)) { closeDrawer(); startActivity(Intent(this, UploadActivity::class.java)) }.apply {
+            setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_upload, 0, 0, 0)
+            compoundDrawableTintList = ColorStateList.valueOf(c(R.color.on_gold)); compoundDrawablePadding = dp(8)
+        }, lp(MATCH, dp(50)).apply { setMargins(dp(18), 0, dp(18), dp(10)) })
+        d.addView(View(this).apply { setBackgroundColor(c(R.color.line)) }, lp(MATCH, dp(1)).apply { setMargins(0, dp(6), 0, dp(6)) })
+
+        fun row(ic: Int, label: Int, onClick: () -> Unit) {
+            d.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(22), 0, dp(16), 0); minimumHeight = dp(54)
+                background = ripple(null, 0f); isClickable = true; isFocusable = true
+                addView(icon(ic, c(R.color.gold), 22))
+                addView(text(getString(label), 16f, c(R.color.ink)).apply { setPadding(dp(18), 0, 0, 0) })
+                setOnClickListener { closeDrawer(); onClick() }
+            }, lp(MATCH, WRAP))
+        }
+        row(R.drawable.ic_home, R.string.tab_home) { show(0) }
+        row(R.drawable.ic_grid, R.string.tab_categories) { show(1) }
+        row(R.drawable.ic_heart, R.string.tab_favourites) { show(2) }
+        row(R.drawable.ic_upload, R.string.u_mine) { startActivity(Intent(this, UploadActivity::class.java).putExtra("mine", true)) }
+        row(R.drawable.ic_credit, R.string.s_credits) { startActivity(Intent(this, CreditsActivity::class.java)) }
+        row(R.drawable.ic_refer, R.string.s_refer) { Walls.shareApp(this) }
+        row(R.drawable.ic_apps, R.string.s_more) { Walls.moreApps(this) }
+        row(R.drawable.ic_settings, R.string.tab_settings) { show(3) }
+        d.addView(View(this), lp(1, 0, 1f))
+        val ver = try { packageManager.getPackageInfo(packageName, 0).versionName } catch (e: Exception) { "" }
+        d.addView(text("${getString(R.string.app_name)} $ver", 13f, c(R.color.muted)).apply { setPadding(dp(22), dp(8), dp(22), 0) })
+        return d
+    }
+
+    private fun openDrawer() {
+        if (drawerOpen) return
+        drawerOpen = true
+        drawer.visibility = View.VISIBLE; scrim.visibility = View.VISIBLE
+        drawer.animate().translationX(0f).setDuration(220).start()
+        scrim.animate().alpha(1f).setDuration(220).start()
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            val cb = android.window.OnBackInvokedCallback { closeDrawer() }
+            onBackInvokedDispatcher.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, cb)
+            backCb = cb
+        }
+    }
+
+    private fun closeDrawer() {
+        if (!drawerOpen) return
+        drawerOpen = false
+        drawer.animate().translationX(-drawer.width.toFloat() - dp(24)).setDuration(200).withEndAction { drawer.visibility = View.INVISIBLE }.start()
+        scrim.animate().alpha(0f).setDuration(200).withEndAction { scrim.visibility = View.GONE }.start()
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            (backCb as? android.window.OnBackInvokedCallback)?.let { onBackInvokedDispatcher.unregisterOnBackInvokedCallback(it) }
+            backCb = null
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (drawerOpen) closeDrawer() else @Suppress("DEPRECATION") super.onBackPressed()
     }
 
     // ---------------- Home ----------------
@@ -351,24 +448,26 @@ class MainActivity : BaseActivity() {
         setHead(R.string.s_language)
         val langIdx = Look.LANGS.indexOf(Look.lang(this))
         setRow(R.drawable.ic_globe, getString(R.string.s_language), Look.LANG_NAMES[maxOf(0, langIdx)]) {
-            AlertDialog.Builder(this).setTitle(R.string.s_language)
-                .setSingleChoiceItems(Look.LANG_NAMES, langIdx) { d, which -> d.dismiss(); Prefs.lang = Look.LANGS[which]; Daily.schedule(this); recreate() }
-                .show()
+            val sh = Sheet(this).title(getString(R.string.s_language))
+            Look.LANG_NAMES.forEachIndexed { i, n -> sh.item(R.drawable.ic_globe, n, i == langIdx) { Prefs.lang = Look.LANGS[i]; Daily.schedule(this); recreate() } }
+            sh.show()
         }
         val themes = arrayOf(getString(R.string.theme_system), getString(R.string.theme_light), getString(R.string.theme_dark))
         setRow(R.drawable.ic_palette, getString(R.string.s_theme), themes[Prefs.theme]) {
-            AlertDialog.Builder(this).setTitle(R.string.s_theme)
-                .setSingleChoiceItems(themes, Prefs.theme) { d, which -> d.dismiss(); Prefs.theme = which; recreate() }
-                .show()
+            val sh = Sheet(this).title(getString(R.string.s_theme))
+            val ics = intArrayOf(R.drawable.ic_palette, R.drawable.ic_sun, R.drawable.ic_moon)
+            themes.forEachIndexed { i, n -> sh.item(ics[i], n, i == Prefs.theme) { Prefs.theme = i; recreate() } }
+            sh.show()
         }
 
         setHead(R.string.s_daily)
         val autos = arrayOf(getString(R.string.s_auto_off), getString(R.string.home_screen), getString(R.string.lock_screen), getString(R.string.both))
         setRow(R.drawable.ic_set, getString(R.string.s_auto), autos[Prefs.autoSet]) {
             if (!Walls.canSet(this)) { toast(R.string.not_supported); return@setRow }
-            AlertDialog.Builder(this).setTitle(R.string.s_auto)
-                .setSingleChoiceItems(autos, Prefs.autoSet) { d, which -> d.dismiss(); Prefs.autoSet = which; Daily.schedule(this); buildSettings() }
-                .show()
+            val sh = Sheet(this).title(getString(R.string.s_auto))
+            val ics = intArrayOf(R.drawable.ic_close, R.drawable.ic_home, R.drawable.ic_lock, R.drawable.ic_both)
+            autos.forEachIndexed { i, n -> sh.item(ics[i], n, i == Prefs.autoSet) { Prefs.autoSet = i; Daily.schedule(this); buildSettings() } }
+            sh.show()
         }
         setToggle(R.drawable.ic_bell, getString(R.string.s_notif), getString(R.string.s_notif_sub), Prefs.remind) {
             Prefs.remind = it; if (it) Actions.askNotif(this); Daily.schedule(this)
@@ -383,9 +482,9 @@ class MainActivity : BaseActivity() {
         setHead(R.string.download)
         val qs = arrayOf(getString(R.string.s_quality_ask), getString(R.string.q_hd), getString(R.string.q_fhd), getString(R.string.q_4k))
         setRow(R.drawable.ic_quality, getString(R.string.s_quality), qs[Prefs.quality]) {
-            AlertDialog.Builder(this).setTitle(R.string.s_quality)
-                .setSingleChoiceItems(qs, Prefs.quality) { d, which -> d.dismiss(); Prefs.quality = which; buildSettings() }
-                .show()
+            val sh = Sheet(this).title(getString(R.string.s_quality))
+            qs.forEachIndexed { i, n -> sh.item(R.drawable.ic_quality, n, i == Prefs.quality) { Prefs.quality = i; buildSettings() } }
+            sh.show()
         }
         setToggle(R.drawable.ic_bell, getString(R.string.s_sound), null, Prefs.sound) { Prefs.sound = it }
         setRow(R.drawable.ic_upload, getString(R.string.s_upload), getString(R.string.s_upload_sub)) { startActivity(Intent(this, UploadActivity::class.java)) }

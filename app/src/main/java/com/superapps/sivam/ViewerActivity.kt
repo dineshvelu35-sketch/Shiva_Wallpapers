@@ -1,7 +1,6 @@
 package com.superapps.sivam
 
 import android.animation.ObjectAnimator
-import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
@@ -242,21 +241,19 @@ class ViewerActivity : BaseActivity() {
             getString(R.string.info_size) to size,
             getString(R.string.info_added) to date,
         ).joinToString("\n\n") { "${it.first}\n${it.second}" }
-        AlertDialog.Builder(this).setTitle(R.string.info_title).setMessage(msg).setPositiveButton(android.R.string.ok, null).show()
+        Sheet(this).title(getString(R.string.info_title)).message(msg).button(getString(android.R.string.ok), primary = true).show()
     }
 
     private fun askReport() {
         val id = wall.photo
-        AlertDialog.Builder(this)
-            .setTitle(R.string.report_title)
-            .setMessage(R.string.report_msg)
-            .setPositiveButton(R.string.report) { _, _ ->
+        Sheet(this).title(getString(R.string.report_title)).message(getString(R.string.report_msg))
+            .button(getString(R.string.cancel))
+            .button(getString(R.string.report), primary = true) {
                 Actions.bg {
                     val ok = Remote.report(id)
                     Actions.ui { Toast.makeText(this, if (ok) R.string.report_ok else R.string.failed_net, Toast.LENGTH_LONG).show() }
                 }
             }
-            .setNegativeButton(R.string.cancel, null)
             .show()
     }
 }

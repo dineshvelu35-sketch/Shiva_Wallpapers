@@ -6,6 +6,8 @@
     <string name="tab_categories">श्रेणियाँ</string>
     <string name="tab_favourites">पसंदीदा</string>
     <string name="tab_settings">सेटिंग्स</string>
+    <string name="upload">अपलोड</string>
+    <string name="close">बंद करें</string>
     <string name="menu">मेनू</string>
     <string name="theme_toggle">लाइट या डार्क</string>
     <string name="back">वापस</string>

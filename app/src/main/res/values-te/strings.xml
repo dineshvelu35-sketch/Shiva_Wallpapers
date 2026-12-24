@@ -6,6 +6,8 @@
     <string name="tab_categories">వర్గాలు</string>
     <string name="tab_favourites">ఇష్టమైనవి</string>
     <string name="tab_settings">సెట్టింగ్‌లు</string>
+    <string name="upload">అప్‌లోడ్</string>
+    <string name="close">మూసివేయండి</string>
     <string name="menu">మెనూ</string>
     <string name="theme_toggle">లైట్ లేదా డార్క్</string>
     <string name="back">వెనక్కి</string>
