@@ -1,25 +1,26 @@
 package com.superapps.sivam
 
 import android.animation.ObjectAnimator
-import android.app.Activity
+import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.graphics.Bitmap
-import android.os.Build
 import android.os.Bundle
-import android.view.GestureDetector
-import android.view.MotionEvent
+import android.view.Gravity
 import android.view.View
-import android.view.WindowInsets
+import android.widget.FrameLayout
 import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.TextView
+import android.widget.Toast
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import kotlin.math.abs
 
-/** Full-screen wallpaper: swipe for the next one, tap for the lock-screen peek, shake for a new one. */
-class ViewerActivity : Activity() {
+/** Full-screen preview: pinch to crop, swipe for the next, tap for the lock-screen look, shake for a surprise. */
+class ViewerActivity : BaseActivity() {
     companion object {
         fun open(c: Context, walls: List<Wall>, index: Int) {
             c.startActivity(Intent(c, ViewerActivity::class.java)
@@ -28,128 +29,149 @@ class ViewerActivity : Activity() {
         }
     }
 
-    private lateinit var preview: ImageView
-    private lateinit var peek: View
-    private lateinit var bottom: View
-    private lateinit var topBar: View
+    private val white = 0xFFFFFFFF.toInt()
+    private val glass = 0x99000000.toInt()
+
+    private lateinit var pic: ZoomImageView
+    private lateinit var top: LinearLayout
+    private lateinit var bottom: LinearLayout
+    private lateinit var peek: LinearLayout
+    private lateinit var hint: TextView
+    private lateinit var titleTv: TextView
+    private lateinit var byTv: TextView
+    private lateinit var favIcon: ImageView
+    private lateinit var spinner: ProgressBar
     private lateinit var damaru: Damaru
 
     private var walls: List<Wall> = emptyList()
     private var index = 0
-    private var shaken = 0
     private lateinit var wall: Wall
     private var current: Bitmap? = null
     private var renderId = 0
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        Prefs.init(this)
-        setContentView(R.layout.activity_viewer)
-        preview = findViewById(R.id.preview)
-        peek = findViewById(R.id.peek)
-        bottom = findViewById(R.id.bottom)
-        topBar = findViewById(R.id.topBar)
-        edgeToEdge()
-
         walls = (intent.getStringArrayExtra("ids") ?: emptyArray()).mapNotNull { Wall.parse(it) }
         if (walls.isEmpty()) { finish(); return }
         index = (savedInstanceState?.getInt("index") ?: intent.getIntExtra("index", 0)).coerceIn(0, walls.size - 1)
         wall = walls[index]
 
-        damaru = Damaru(this) { Actions.ui { shake() } }
+        val root = FrameLayout(this).apply { setBackgroundColor(c(R.color.logo_bg)) }
+        pic = ZoomImageView(this).apply { contentDescription = getString(R.string.cd_preview) }
+        pic.onTap = { togglePeek() }
+        pic.onSwipe = { go(it) }
+        root.addView(pic, FrameLayout.LayoutParams(MATCH, MATCH))
+        spinner = ProgressBar(this).apply { indeterminateTintList = ColorStateList.valueOf(c(R.color.gold)) }
+        root.addView(spinner, FrameLayout.LayoutParams(dp(40), dp(40), Gravity.CENTER))
 
-        val gestures = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
-            override fun onDown(e: MotionEvent) = true
-            override fun onSingleTapUp(e: MotionEvent): Boolean { togglePeek(); return true }
-            override fun onFling(e1: MotionEvent?, e2: MotionEvent, vx: Float, vy: Float): Boolean {
-                if (peek.visibility == View.VISIBLE || abs(vx) < abs(vy) || abs(vx) < 600) return false
-                go(if (vx < 0) 1 else -1)
-                return true
-            }
-        })
-        preview.setOnTouchListener { _, ev -> gestures.onTouchEvent(ev) }
-        peek.setOnClickListener { togglePeek() }
+        // lock-screen peek
+        peek = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; visibility = View.GONE; isClickable = true; setOnClickListener { togglePeek() } }
+        root.addView(peek, FrameLayout.LayoutParams(MATCH, MATCH))
 
-        findViewById<View>(R.id.back).setOnClickListener { finish() }
-        findViewById<View>(R.id.damaruBtn).setOnClickListener { shake() }
-        findViewById<TextView>(R.id.reportBtn).apply {
-            text = L.t("புகார்", "Report")
-            setOnClickListener { askReport() }
+        // top bar
+        top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(10), 0, dp(10), 0) }
+        top.addView(pill(iconButton(R.drawable.ic_back, getString(R.string.back), white) { finish() }))
+        val words = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(6), dp(14), dp(6))
+            background = round(glass, 22f)
         }
-        findViewById<View>(R.id.likeBtn).setOnClickListener { like() }
-        findViewById<View>(R.id.setBtn).setOnClickListener { Actions.askWhere(this, wall, current) }
-        findViewById<View>(R.id.saveBtn).setOnClickListener { Actions.save(this, wall, current) }
-        findViewById<View>(R.id.waBtn).setOnClickListener { Actions.whatsapp(this, wall, current) }
+        titleTv = text("", 16f, white, true).apply { maxLines = 1 }
+        byTv = text("", 13f, 0xCCFFFFFF.toInt()).apply { maxLines = 1 }
+        words.addView(titleTv); words.addView(byTv)
+        top.addView(words, lp(0, WRAP, 1f).apply { setMargins(dp(8), 0, dp(8), 0) })
+        top.addView(pill(iconButton(R.drawable.ic_info, getString(R.string.info), white) { info() }))
+        top.addView(View(this), lp(dp(8), 1))
+        top.addView(pill(iconButton(R.drawable.ic_flag, getString(R.string.report), white) { askReport() }))
+        root.addView(top, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.TOP))
 
-        findViewById<TextView>(R.id.damaruLabel).text = L.t("குலுக்குங்க", "Shake")
-        findViewById<TextView>(R.id.setLabel).text = L.t("வை", "Set")
-        findViewById<TextView>(R.id.saveLabel).text = L.t("சேமி", "Save")
-        findViewById<TextView>(R.id.waLabel).text = L.t("வாட்ஸ்அப்", "WhatsApp")
-        findViewById<TextView>(R.id.peekHint).text = L.t("பூட்டுத் திரையில் இப்படித் தெரியும். மீண்டும் தொடுங்க", "This is how your lock screen will look. Tap to go back")
+        // bottom actions
+        bottom = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
+        hint = text(getString(R.string.crop_hint), 13f, white).apply {
+            gravity = Gravity.CENTER; setPadding(dp(14), dp(6), dp(14), dp(6)); background = round(glass, 16f)
+        }
+        bottom.addView(hint, lp(WRAP, WRAP).apply { bottomMargin = dp(12) })
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(8), dp(10), dp(8), dp(10)); background = round(0xB3000000.toInt(), 28f)
+        }
+        val fav = action(R.drawable.ic_heart, R.string.fav) { like() }
+        favIcon = fav.getChildAt(0) as ImageView
+        bar.addView(fav, lp(0, WRAP, 1f))
+        bar.addView(action(R.drawable.ic_download, R.string.download) { Actions.download(this, wall) }, lp(0, WRAP, 1f))
+        bar.addView(action(R.drawable.ic_set, R.string.set, primary = true) { Actions.askWhere(this, wall, current, pic.visibleCrop()) }, lp(0, WRAP, 1.2f))
+        bar.addView(action(R.drawable.ic_wa, R.string.whatsapp) { Actions.share(this, wall, current, true) }, lp(0, WRAP, 1f))
+        bar.addView(action(R.drawable.ic_share, R.string.share) { Actions.share(this, wall, current, false) }, lp(0, WRAP, 1f))
+        bottom.addView(bar, lp(MATCH, WRAP))
+        root.addView(bottom, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM).apply { setMargins(dp(12), 0, dp(12), 0) })
+
+        setContentView(root)
+        edgeToEdge(root) { t, b ->
+            top.setPadding(dp(10), t + dp(8), dp(10), 0)
+            (bottom.layoutParams as FrameLayout.LayoutParams).bottomMargin = b + dp(14)
+            bottom.requestLayout()
+            peek.setPadding(0, t + dp(80), 0, 0)
+        }
+
+        damaru = Damaru(this) { Actions.ui { shake() } }
         show()
+        hint.postDelayed({ hint.animate().alpha(0f).setDuration(600).start() }, 4000)
     }
 
-    override fun onSaveInstanceState(out: Bundle) {
-        super.onSaveInstanceState(out)
-        out.putInt("index", index)
-    }
+    override fun onSaveInstanceState(out: Bundle) { super.onSaveInstanceState(out); out.putInt("index", index) }
+    override fun onResume() { super.onResume(); if (::damaru.isInitialized) damaru.start() }
+    override fun onPause() { super.onPause(); if (::damaru.isInitialized) damaru.stop() }
+    override fun onDestroy() { super.onDestroy(); if (::damaru.isInitialized) damaru.release() }
 
-    /** Opened from the notification: going back should land on the wallpapers page, not close the app. */
+    /** Opened from the notification: going back lands on the app, not outside it. */
     override fun finish() {
         if (isTaskRoot) startActivity(Intent(this, MainActivity::class.java))
         super.finish()
     }
 
-    override fun onResume() { super.onResume(); damaru.start() }
-    override fun onPause() { super.onPause(); damaru.stop() }
-    override fun onDestroy() { super.onDestroy(); damaru.release() }
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        Actions.onPermission(this, requestCode, grantResults)
+    }
 
-    @Suppress("DEPRECATION")
-    private fun edgeToEdge() {
-        if (Build.VERSION.SDK_INT >= 30) window.setDecorFitsSystemWindows(false)
-        else window.decorView.systemUiVisibility =
-            View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-        val panel = findViewById<View>(R.id.panel)
-        val topPad = topBar.paddingTop
-        val panelPad = panel.paddingBottom
-        findViewById<View>(R.id.root).setOnApplyWindowInsetsListener { _, insets ->
-            val top: Int; val bot: Int
-            if (Build.VERSION.SDK_INT >= 30) {
-                val sb = insets.getInsets(WindowInsets.Type.systemBars()); top = sb.top; bot = sb.bottom
-            } else { top = insets.systemWindowInsetTop; bot = insets.systemWindowInsetBottom }
-            topBar.setPadding(topBar.paddingLeft, topPad + top, topBar.paddingRight, topBar.paddingBottom)
-            panel.setPadding(panel.paddingLeft, panel.paddingTop, panel.paddingRight, panelPad + bot)
-            peek.setPadding(0, top + (72 * resources.displayMetrics.density).toInt(), 0, 0)
-            insets
+    private fun pill(v: View): View = v.apply { background = ripple(round(glass, 24f), 24f) }
+
+    private fun action(ic: Int, label: Int, primary: Boolean = false, onClick: () -> Unit): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+        isClickable = true; isFocusable = true; contentDescription = getString(label)
+        background = ripple(null, 20f); setPadding(0, dp(4), 0, dp(4))
+        val size = if (primary) 52 else 40
+        val ivw = ImageView(this@ViewerActivity).apply {
+            setImageResource(ic)
+            imageTintList = ColorStateList.valueOf(if (primary) c(R.color.on_gold) else white)
+            setPadding(dp(if (primary) 14 else 8), dp(if (primary) 14 else 8), dp(if (primary) 14 else 8), dp(if (primary) 14 else 8))
+            if (primary) background = round(col("#D9A84A"), 26f)
         }
+        addView(ivw, lp(dp(size), dp(size)))
+        addView(text(getString(label), 12f, white).apply { gravity = Gravity.CENTER; setPadding(0, dp(4), 0, 0); maxLines = 1 })
+        setOnClickListener { onClick() }
     }
 
     private fun show() {
-        findViewById<TextView>(R.id.title).text = Catalog.title(this, wall)
-        val by = Remote.find(this, wall.photo)?.byName.orEmpty()
-        findViewById<TextView>(R.id.counter).text = when {
-            by.isNotBlank() -> L.t("அனுப்பியவர்: $by", "by $by")
-            shaken > 0 -> L.t("புதுசு", "new")
-            walls.size > 1 -> "${index + 1} / ${walls.size}"
-            else -> L.t("இன்று", "today")
-        }
-        findViewById<View>(R.id.reportBtn).visibility = View.VISIBLE
-        bindLike()
+        titleTv.text = Catalog.title(this, wall)
+        val p = Remote.find(this, wall.photo)
+        val by = p?.credit?.ifBlank { p.byName }.orEmpty()
+        byTv.text = if (by.isNotBlank()) getString(R.string.by_name, by) else if (walls.size > 1) "${index + 1} / ${walls.size}" else ""
+        byTv.visibility = if (byTv.text.isEmpty()) View.GONE else View.VISIBLE
+        bindFav()
         val id = ++renderId
         val w = wall
-        preview.setImageDrawable(null)
+        current = null
+        spinner.visibility = View.VISIBLE
+        // the small picture first, so something shows at once; then Full HD
+        Images.get("${w.photo}:thumb")?.let { pic.setImageBitmap(it) }
         Actions.bg {
-            val bmp = try { Catalog.full(this, w) } catch (e: Exception) { null }
+            val b = try { Remote.bitmap(this, w.photo, Size.HD, 4000) } catch (e: Exception) { null }
             Actions.ui {
                 if (id != renderId || isFinishing) return@ui
-                if (bmp == null) {
-                    android.widget.Toast.makeText(this, L.t("இந்தப் படத்தை இறக்க இன்டர்நெட் வேணும்", "This photo needs internet to load"), android.widget.Toast.LENGTH_LONG).show()
-                    return@ui
-                }
-                current = bmp
-                preview.alpha = 0.35f
-                preview.setImageBitmap(bmp)
-                preview.animate().alpha(1f).setDuration(240).start()
+                spinner.visibility = View.GONE
+                if (b == null) { Toast.makeText(this, R.string.needs_net, Toast.LENGTH_LONG).show(); return@ui }
+                current = b
+                pic.setImageBitmap(b)
             }
         }
     }
@@ -157,74 +179,84 @@ class ViewerActivity : Activity() {
     private fun go(step: Int) {
         if (walls.size < 2) return
         index = Math.floorMod(index + step, walls.size)
-        shaken = 0
         wall = walls[index]
-        current = null
         show()
     }
 
-    /** Signature interaction: the damaru rattles and a random other wallpaper comes up. */
+    /** Signature: shake the phone like a damaru, the drum rattles and a surprise wallpaper comes up. */
     private fun shake() {
         if (peek.visibility == View.VISIBLE) return
-        damaru.play()
-        ObjectAnimator.ofFloat(findViewById<View>(R.id.damaruIcon), "rotation", 0f, -24f, 22f, -16f, 10f, 0f).setDuration(520).start()
-        shaken++
         val others = Catalog.all(this).filter { it.id != wall.id }
-        if (others.isNotEmpty()) wall = others[(Math.random() * others.size).toInt()]
-        current = null
+        if (others.isEmpty()) return
+        damaru.play()
+        ObjectAnimator.ofFloat(pic, "rotation", 0f, -2f, 2f, -1f, 0f).setDuration(400).start()
+        wall = others[(Math.random() * others.size).toInt()]
         show()
-    }
-
-    /** Users can flag a bad upload; three reports send it back for the admin to review. */
-    private fun askReport() {
-        val id = wall.photo
-        android.app.AlertDialog.Builder(this)
-            .setTitle(L.t("இந்தப் படத்தில் ஏதாவது தப்பா?", "Something wrong with this picture?"))
-            .setMessage(L.t("தவறான படம், வேறு ஒருவரின் படம், அல்லது சிவனுக்குத் தொடர்பில்லாதது என்றால் புகார் செய்யுங்க. நாங்கள் பார்த்து நீக்குவோம்.",
-                "Report it if it's offensive, someone else's work, or not about Shiva. We'll check it and take it down."))
-            .setPositiveButton(L.t("புகார் செய்", "Report")) { _, _ ->
-                Actions.bg {
-                    val ok = Remote.report(id)
-                    Actions.ui {
-                        android.widget.Toast.makeText(this,
-                            if (ok) L.t("நன்றி. நாங்கள் பார்க்கிறோம்", "Thanks. We'll take a look") else L.t("அனுப்ப முடியலை, இன்டர்நெட் பாருங்க", "Couldn't send, check your internet"),
-                            android.widget.Toast.LENGTH_LONG).show()
-                    }
-                }
-            }
-            .setNegativeButton(L.t("வேண்டாம்", "Cancel"), null)
-            .show()
     }
 
     private fun like() {
         val on = Likes.toggle(wall.id)
-        bindLike()
-        val icon = findViewById<View>(R.id.likeBtnIcon)
-        if (on) icon.animate().scaleX(1.2f).scaleY(1.2f).setDuration(120).withEndAction {
-            icon.animate().scaleX(1f).scaleY(1f).setDuration(160).start()
+        bindFav()
+        val id = wall.photo
+        Actions.bg { try { Remote.keepOffline(this, id, on) } catch (_: Exception) { } }
+        if (on) favIcon.animate().scaleX(1.25f).scaleY(1.25f).setDuration(120).withEndAction {
+            favIcon.animate().scaleX(1f).scaleY(1f).setDuration(160).start()
         }.start()
     }
 
-    private fun bindLike() {
+    private fun bindFav() {
         val on = Likes.has(wall.id)
-        findViewById<ImageView>(R.id.likeBtnIcon).setImageResource(if (on) R.drawable.ic_heart_fill else R.drawable.ic_heart_line)
-        findViewById<TextView>(R.id.likeLabel).text = if (on) L.t("பிடித்தது", "Liked") else L.t("பிடிச்சிருக்கு", "Like")
+        favIcon.setImageResource(if (on) R.drawable.ic_heart_fill else R.drawable.ic_heart)
+        favIcon.imageTintList = ColorStateList.valueOf(if (on) col("#F2C46B") else white)
     }
 
     private fun togglePeek() {
-        val show = peek.visibility != View.VISIBLE
-        if (show) {
+        val showing = peek.visibility != View.VISIBLE
+        peek.removeAllViews()
+        if (showing) {
             val fmt = SimpleDateFormat(if (android.text.format.DateFormat.is24HourFormat(this)) "H:mm" else "h:mm", Locale.getDefault())
-            findViewById<TextView>(R.id.peekTime).text = fmt.format(Date())
-            findViewById<TextView>(R.id.peekDate).text = Today.label()
+            peek.addView(text(fmt.format(Date()), 76f, white).apply { setShadowLayer(8f, 0f, 2f, 0x66000000) })
+            peek.addView(text(Today.label(this), 18f, white).apply { setShadowLayer(6f, 0f, 1f, 0x66000000) })
+            peek.addView(text(getString(R.string.peek_hint), 14f, white).apply {
+                setPadding(dp(14), dp(6), dp(14), dp(6)); background = round(glass, 16f)
+            }, lp(WRAP, WRAP).apply { topMargin = dp(24) })
         }
-        peek.visibility = if (show) View.VISIBLE else View.GONE
-        bottom.visibility = if (show) View.GONE else View.VISIBLE
-        topBar.visibility = if (show) View.GONE else View.VISIBLE
+        peek.visibility = if (showing) View.VISIBLE else View.GONE
+        top.visibility = if (showing) View.GONE else View.VISIBLE
+        bottom.visibility = if (showing) View.GONE else View.VISIBLE
     }
 
-    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        Actions.onPermission(this, requestCode, grantResults)
+    private fun info() {
+        val p = Remote.find(this, wall.photo) ?: return
+        val size = when {
+            p.is4k -> "4K"
+            maxOf(p.w, p.h) >= 1900 -> "Full HD"
+            else -> "HD"
+        } + " (${p.w} x ${p.h})"
+        val date = java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM, Locale(Look.lang(this))).format(Date(p.createdAt))
+        val credit = p.credit.ifBlank { p.byName }.ifBlank { getString(R.string.app_name) }
+        val msg = listOf(
+            getString(R.string.info_category) to getString(Catalog.cat(p.category).name),
+            getString(R.string.info_credit) to credit,
+            getString(R.string.info_licence) to Catalog.licenceText(this, p.licence),
+            getString(R.string.info_size) to size,
+            getString(R.string.info_added) to date,
+        ).joinToString("\n\n") { "${it.first}\n${it.second}" }
+        AlertDialog.Builder(this).setTitle(R.string.info_title).setMessage(msg).setPositiveButton(android.R.string.ok, null).show()
+    }
+
+    private fun askReport() {
+        val id = wall.photo
+        AlertDialog.Builder(this)
+            .setTitle(R.string.report_title)
+            .setMessage(R.string.report_msg)
+            .setPositiveButton(R.string.report) { _, _ ->
+                Actions.bg {
+                    val ok = Remote.report(id)
+                    Actions.ui { Toast.makeText(this, if (ok) R.string.report_ok else R.string.failed_net, Toast.LENGTH_LONG).show() }
+                }
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
     }
 }

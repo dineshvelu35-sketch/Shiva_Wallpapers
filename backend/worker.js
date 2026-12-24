@@ -7,9 +7,10 @@
 //
 // Public:
 //   GET  /api/walls              live wallpapers, newest first
-//   GET  /img/thumb/<id>.jpg     360px wide thumbnail (live only, or ?k=<admin key>)
-//   GET  /img/full/<id>.jpg      full image, long side <= 2560
-//   POST /api/upload             multipart: full, thumb, w, h, category, title, name, device, rights=yes
+//   GET  /img/thumb/<id>.jpg     480px wide thumbnail (live only, or ?k=<admin key>)
+//   GET  /img/hd/<id>.jpg        Full HD, long side <= 1920 (used to view, set and share)
+//   GET  /img/full/<id>.jpg      the biggest copy, long side <= 3840 (4K download)
+//   POST /api/upload             multipart: thumb, hd, full (optional), w, h, category, title, name, device, rights=yes
 //   GET  /api/mine?device=...    this phone's uploads and their status
 //   POST /api/report             {id, device}
 // Admin (header X-Admin-Key):
@@ -19,8 +20,19 @@
 //   POST /admin/api/approve      {id}
 //   POST /admin/api/hide         {id}  live <-> hidden
 //   POST /admin/api/remove       {id}  deletes the images, uploader sees "removed"
+//   POST /admin/api/edit         {id, title, category, credit, licence}
 
-const CATEGORIES = ["shiva", "lingam", "nataraja", "temple", "kailash", "quotes"];
+const CATEGORIES = ["mahadev", "adiyogi", "lingam", "parvati", "nataraja", "kailash", "temples", "trishul", "minimal", "mantra", "shivaratri", "pradosham"];
+const LICENCES = ["uploader", "own", "permission", "ccby", "cc0", "pd", "ai"];
+
+// Special days, India dates. Add new years here; the app picks them up with the list.
+const EVENTS = [
+  ["shivaratri", "2027-03-06"], ["shivaratri", "2028-02-23"],
+  ...["2027-01-05", "2027-01-20", "2027-02-03", "2027-02-18", "2027-03-05", "2027-03-20", "2027-04-04", "2027-04-18",
+    "2027-05-04", "2027-05-17", "2027-06-02", "2027-06-16", "2027-07-01", "2027-07-15", "2027-07-31", "2027-08-14",
+    "2027-08-29", "2027-09-13", "2027-09-27", "2027-10-12", "2027-10-27", "2027-11-11", "2027-11-25", "2027-12-11",
+    "2027-12-25"].map((d) => ["pradosham", d]),
+].map(([type, date]) => ({ type, date }));
 const DEVICE_DAILY = 5;      // uploads per phone per day
 const IP_DAILY = 15;         // uploads per network per day
 const REPORTS_TO_REVIEW = 3; // reports that send a live wallpaper back to review
@@ -43,6 +55,7 @@ export default {
         if (req.method === "POST" && p === "/admin/api/approve") return setStatus(req, env, "approve");
         if (req.method === "POST" && p === "/admin/api/hide") return setStatus(req, env, "hide");
         if (req.method === "POST" && p === "/admin/api/remove") return removeWall(req, env);
+        if (req.method === "POST" && p === "/admin/api/edit") return editWall(req, env);
       }
       if (p === "/") return new Response("Sivam API", { headers: { "content-type": "text/plain" } });
       return json({ error: "not found" }, 404);
@@ -79,13 +92,13 @@ async function ipHash(req, env) {
 
 async function walls(env) {
   const { results } = await env.DB.prepare(
-    "SELECT id, title, category, w, h, created_at, by_name FROM walls WHERE status = 'live' ORDER BY created_at DESC LIMIT 1000"
+    "SELECT id, title, category, w, h, created_at, by_name, credit, licence, has_full FROM walls WHERE status = 'live' ORDER BY created_at DESC LIMIT 1000"
   ).all();
-  return json({ walls: results, now: Date.now() }, 200, { "cache-control": "public, max-age=300" });
+  return json({ walls: results, events: EVENTS, now: Date.now() }, 200, { "cache-control": "public, max-age=300" });
 }
 
 async function image(env, p, url, req) {
-  const m = p.match(/^\/img\/(thumb|full)\/([a-z0-9]{6,32})\.jpg$/);
+  const m = p.match(/^\/img\/(thumb|hd|full)\/([a-z0-9]{6,32})\.jpg$/);
   if (!m) return json({ error: "bad path" }, 404);
   const admin = authed(url.searchParams.get("k"), env);
   if (!admin) {
@@ -93,7 +106,10 @@ async function image(env, p, url, req) {
     if (!row || row.status !== "live") return json({ error: "not found" }, 404);
   }
   // cacheTtl keeps hot images at the edge so KV reads stay low
-  const body = await env.IMAGES.get(`${m[1]}/${m[2]}.jpg`, { type: "arrayBuffer", cacheTtl: 86400 });
+  let body = await env.IMAGES.get(`${m[1]}/${m[2]}.jpg`, { type: "arrayBuffer", cacheTtl: 86400 });
+  // older uploads have one big copy only; newer ones without a 4K copy serve Full HD
+  if (!body && m[1] === "hd") body = await env.IMAGES.get(`full/${m[2]}.jpg`, { type: "arrayBuffer", cacheTtl: 86400 });
+  if (!body && m[1] === "full") body = await env.IMAGES.get(`hd/${m[2]}.jpg`, { type: "arrayBuffer", cacheTtl: 86400 });
   if (!body) return json({ error: "not found" }, 404);
   return new Response(body, {
     headers: { "content-type": "image/jpeg", "cache-control": admin ? "private, no-store" : "public, max-age=31536000, immutable" },
@@ -112,17 +128,23 @@ function cleanText(v, max) {
 
 async function upload(req, env, asAdmin) {
   const form = await req.formData();
-  const full = form.get("full");
+  const hd = form.get("hd");
   const thumb = form.get("thumb");
-  if (!(full instanceof File) || !(thumb instanceof File)) return json({ error: "full and thumb files are required" }, 400);
-  if (full.size > (asAdmin ? 6 : 4) * 1024 * 1024) return json({ error: "image too big after resizing" }, 400);
-  if (thumb.size > 300 * 1024) return json({ error: "thumbnail too big" }, 400);
+  let full = form.get("full");
+  if (!(full instanceof File) || full.size === 0) full = null;
+  if (!(hd instanceof File) || !(thumb instanceof File)) return json({ error: "hd and thumb files are required" }, 400);
+  if (hd.size > 3 * 1024 * 1024) return json({ error: "Full HD copy too big" }, 400);
+  if (full && full.size > (asAdmin ? 10 : 6) * 1024 * 1024) return json({ error: "4K copy too big" }, 400);
+  if (thumb.size > 400 * 1024) return json({ error: "thumbnail too big" }, 400);
   const w = parseInt(form.get("w"), 10), h = parseInt(form.get("h"), 10);
   if (!(w > 0 && h > 0)) return json({ error: "missing size" }, 400);
   if (!asAdmin && (h < w || w < 540 || h < 900)) return json({ error: "needs a portrait photo, at least 540 x 900" }, 400);
-  let category = String(form.get("category") || "shiva");
-  if (!CATEGORIES.includes(category)) category = "shiva";
+  let category = String(form.get("category") || "mahadev");
+  if (!CATEGORIES.includes(category)) category = "mahadev";
   const title = cleanText(form.get("title"), 80);
+  let licence = String(form.get("licence") || (asAdmin ? "own" : "uploader"));
+  if (!asAdmin) licence = "uploader"; else if (!LICENCES.includes(licence)) licence = "own";
+  let credit = cleanText(form.get("credit"), 80);
   let name = "", device = "", ip = "";
   if (!asAdmin) {
     if (String(form.get("rights")) !== "yes") return json({ error: "please confirm you have the right to share this photo" }, 400);
@@ -138,13 +160,15 @@ async function upload(req, env, asAdmin) {
   } else {
     name = cleanText(form.get("name"), 30);
   }
+  if (!asAdmin || !credit) credit = name;
   const id = newId();
-  await env.IMAGES.put(`full/${id}.jpg`, await full.arrayBuffer());
   await env.IMAGES.put(`thumb/${id}.jpg`, await thumb.arrayBuffer());
+  await env.IMAGES.put(`hd/${id}.jpg`, await hd.arrayBuffer());
+  if (full) await env.IMAGES.put(`full/${id}.jpg`, await full.arrayBuffer());
   const status = asAdmin ? "live" : "pending";
   await env.DB.prepare(
-    "INSERT INTO walls (id, title, category, w, h, bytes, created_at, live, status, by_name, by_device, ip_hash, reports) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)"
-  ).bind(id, title, category, w, h, full.size, Date.now(), asAdmin ? 1 : 0, status, name, device, ip).run();
+    "INSERT INTO walls (id, title, category, w, h, bytes, created_at, live, status, by_name, by_device, ip_hash, reports, credit, licence, has_full) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)"
+  ).bind(id, title, category, w, h, (full || hd).size, Date.now(), asAdmin ? 1 : 0, status, name, device, ip, credit, licence, full ? 1 : 0).run();
   return json({ ok: true, id, status });
 }
 
@@ -170,7 +194,7 @@ async function report(req, env) {
 
 async function list(env) {
   const { results } = await env.DB.prepare(
-    "SELECT id, title, category, w, h, bytes, created_at, status, by_name, reports FROM walls WHERE status != 'removed' ORDER BY created_at DESC LIMIT 2000"
+    "SELECT id, title, category, w, h, bytes, created_at, status, by_name, reports, credit, licence, has_full FROM walls WHERE status != 'removed' ORDER BY created_at DESC LIMIT 2000"
   ).all();
   return json({ walls: results });
 }
@@ -193,8 +217,20 @@ async function removeWall(req, env) {
   const { id } = await req.json();
   const sid = String(id);
   await env.IMAGES.delete(`full/${sid}.jpg`);
+  await env.IMAGES.delete(`hd/${sid}.jpg`);
   await env.IMAGES.delete(`thumb/${sid}.jpg`);
   await env.DB.prepare("UPDATE walls SET status = 'removed', live = 0 WHERE id = ?").bind(sid).run();
+  return json({ ok: true });
+}
+
+async function editWall(req, env) {
+  const b = await req.json();
+  const sid = String(b.id);
+  const category = CATEGORIES.includes(b.category) ? b.category : null;
+  const licence = LICENCES.includes(b.licence) ? b.licence : null;
+  await env.DB.prepare(
+    "UPDATE walls SET title = ?, credit = ?, category = COALESCE(?, category), licence = COALESCE(?, licence) WHERE id = ?"
+  ).bind(cleanText(b.title, 80), cleanText(b.credit, 80), category, licence, sid).run();
   return json({ ok: true });
 }
 
@@ -247,10 +283,12 @@ select,input[type=text],input[type=password]{border:1.5px solid var(--ink);borde
   <div class="queue lib" id="review"></div>
 
   <h2>Upload</h2>
-  <div id="drop"><b>Drop one photo or a whole batch here</b><br><span class="st">or tap to pick. Portrait JPG/PNG/WebP, at least 720 x 1280. Big ones are resized to 2560 px.</span>
+  <div id="drop"><b>Drop one photo or a whole batch here</b><br><span class="st">or tap to pick. Tall (portrait) JPG/PNG/WebP, at least 1080 x 1920. Each is saved small, Full HD, and 4K when the photo is big enough.</span>
     <input id="files" type="file" accept="image/*" multiple hidden></div>
   <div class="row">
-    <label>Category for new photos <select id="defCat"></select></label>
+    <label>Category <select id="defCat"></select></label>
+    <label>Credit <input type="text" id="defCredit" placeholder="Artist or source" style="width:170px"></label>
+    <label>Licence <select id="defLic"></select></label>
     <label><input type="checkbox" id="nameTitle" checked> Use file name as title</label>
   </div>
   <div class="row"><button class="go" id="upAll" disabled>Upload all</button><button id="clear" disabled>Clear list</button>
@@ -262,12 +300,13 @@ select,input[type=text],input[type=password]{border:1.5px solid var(--ink);borde
   <div class="queue lib" id="lib"></div>
 </main></div>
 <script>
-const CATS=[["shiva","Shiva"],["lingam","Lingam"],["nataraja","Nataraja"],["temple","Temple"],["kailash","Kailash"],["quotes","Quotes"]];
+const CATS=[["mahadev","Mahadev"],["adiyogi","Adiyogi"],["lingam","Shiva Lingam"],["parvati","Shiva & Parvati"],["nataraja","Nataraja"],["kailash","Mount Kailash"],["temples","Shiva Temples"],["trishul","Trishul & Damru"],["minimal","Minimal & AMOLED"],["mantra","Mantra Wallpapers"],["shivaratri","Maha Shivaratri special"],["pradosham","Pradosham special"]];
+const LICS=[["own","Own work"],["permission","Used with permission"],["ccby","CC BY 4.0"],["cc0","CC0"],["pd","Public domain"],["ai","AI made (own prompt)"],["uploader","Shared by uploader"]];
 const $=s=>document.querySelector(s);
 let KEY=localStorage.getItem("sivamKey")||"";
 let queue=[];
-function opts(sel){return CATS.map(([v,l])=>'<option value="'+v+'"'+(v===sel?' selected':'')+'>'+l+'</option>').join("")}
-$("#defCat").innerHTML=opts("shiva");
+function opts(sel,list){return (list||CATS).map(([v,l])=>'<option value="'+v+'"'+(v===sel?' selected':'')+'>'+l+'</option>').join("")}
+$("#defCat").innerHTML=opts("mahadev");$("#defLic").innerHTML=opts("own",LICS);
 
 async function api(path,opt={}){opt.headers=Object.assign({"x-admin-key":KEY},opt.headers||{});
   const r=await fetch(path,opt);const j=await r.json().catch(()=>({error:"bad reply"}));
@@ -289,7 +328,7 @@ drop.ondrop=e=>{e.preventDefault();drop.classList.remove("over");add([...e.dataT
 function titleFrom(name){return $("#nameTitle").checked?name.replace(/\\.[^.]+$/,"").replace(/[_-]+/g," ").trim().slice(0,80):""}
 function add(files){
   for(const f of files){
-    const it={file:f,url:URL.createObjectURL(f),cat:$("#defCat").value,title:titleFrom(f.name),state:"ready",msg:"Ready"};
+    const it={file:f,url:URL.createObjectURL(f),cat:$("#defCat").value,lic:$("#defLic").value,credit:$("#defCredit").value.trim(),title:titleFrom(f.name),state:"ready",msg:"Ready"};
     queue.push(it);
   }
   drawQueue();
@@ -320,11 +359,12 @@ async function prepare(it){
   let w=im.naturalWidth,h=im.naturalHeight;
   if(h<w)throw new Error("Landscape photo, needs portrait");
   if(w<720||h<1280)throw new Error("Too small ("+w+"x"+h+")");
-  const s=Math.min(1,2560/h);const fw=Math.round(w*s),fh=Math.round(h*s);
-  const full=await toJpeg(im,fw,fh,0.88);
-  const tw=360,th=Math.round(fh*360/fw);
-  const thumb=await toJpeg(im,tw,th,0.8);
-  return {full,thumb,w:fw,h:fh};
+  const s4=Math.min(1,3840/h),fw=Math.round(w*s4),fh=Math.round(h*s4);
+  const full=fh>2000?await toJpeg(im,fw,fh,0.88):null;
+  const sh=Math.min(1,1920/h),hw=Math.round(w*sh),hh=Math.round(h*sh);
+  const hd=await toJpeg(im,hw,hh,0.86);
+  const thumb=await toJpeg(im,480,Math.round(h*480/w),0.8);
+  return {full,hd,thumb,w:full?fw:hw,h:full?fh:hh};
 }
 
 $("#upAll").onclick=async()=>{
@@ -334,8 +374,8 @@ $("#upAll").onclick=async()=>{
     it.state="uploading";it.msg="Uploading...";drawQueue();
     try{
       const p=await prepare(it);
-      const fd=new FormData();fd.append("full",p.full,"full.jpg");fd.append("thumb",p.thumb,"thumb.jpg");
-      fd.append("w",p.w);fd.append("h",p.h);fd.append("category",it.cat);fd.append("title",it.title||"");
+      const fd=new FormData();if(p.full)fd.append("full",p.full,"full.jpg");fd.append("hd",p.hd,"hd.jpg");fd.append("thumb",p.thumb,"thumb.jpg");
+      fd.append("w",p.w);fd.append("h",p.h);fd.append("category",it.cat);fd.append("title",it.title||"");fd.append("credit",it.credit||"");fd.append("licence",it.lic);
       await api("/admin/api/upload",{method:"POST",body:fd});
       it.state="done";it.msg="Live";
     }catch(e){if(e.message==="auth")return;it.state="error";it.msg=e.message}
@@ -351,10 +391,17 @@ function card(w, buttons){
   d.querySelector("img").src="/img/thumb/"+w.id+".jpg?k="+encodeURIComponent(KEY);
   d.querySelector("b").textContent=w.title||"(no title)";
   const st=d.querySelector(".st");
-  st.textContent=cat+", "+(w.by_name?"by "+w.by_name+", ":"")+new Date(w.created_at).toLocaleDateString()+(w.status==="hidden"?", hidden":"");
+  const q=Math.max(w.w,w.h)>=3800?"4K":Math.max(w.w,w.h)>=1900?"Full HD":"HD";
+  st.textContent=cat+", "+q+", "+(w.by_name?"by "+w.by_name+", ":"")+new Date(w.created_at).toLocaleDateString()+(w.status==="hidden"?", hidden":"")+(w.credit?" | credit: "+w.credit:"");
   if(w.reports>0){const f=document.createElement("span");f.className="flag";f.textContent=w.reports+" report"+(w.reports>1?"s":"");st.appendChild(f)}
   const act=d.querySelector(".act");
-  for(const [label,fn,cls] of buttons){const b=document.createElement("button");b.textContent=label;if(cls)b.className=cls;b.onclick=async()=>{b.disabled=true;try{await fn()}catch(e){alert(e.message)}loadLib()};act.appendChild(b)}
+  buttons=buttons.concat([["Edit",async()=>{
+    const f=document.createElement("div");f.className="f";
+    f.innerHTML='<input type="text" placeholder="Title"><select>'+opts(w.category)+'</select><input type="text" placeholder="Credit"><select>'+opts(w.licence||"own",LICS)+'</select><button class="go">Save</button>';
+    const [t,c,cr,l]=[f.children[0],f.children[1],f.children[2],f.children[3]];t.value=w.title||"";cr.value=w.credit||"";
+    f.children[4].onclick=async()=>{await api("/admin/api/edit",{method:"POST",body:JSON.stringify({id:w.id,title:t.value,category:c.value,credit:cr.value,licence:l.value})});loadLib()};
+    d.appendChild(f);throw new Error("__edit")}]]);
+  for(const [label,fn,cls] of buttons){const b=document.createElement("button");b.textContent=label;if(cls)b.className=cls;b.onclick=async()=>{b.disabled=true;try{await fn()}catch(e){if(e.message==="__edit"){b.disabled=false;return}alert(e.message)}loadLib()};act.appendChild(b)}
   return d;
 }
 const post=(path,id)=>api(path,{method:"POST",body:JSON.stringify({id})});

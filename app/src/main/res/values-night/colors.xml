@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Cosmic Shiva (dark), sampled from the logo's navy and gold -->
+    <color name="bg">#0B1120</color>
+    <color name="surface">#141C2E</color>
+    <color name="surface2">#1B2539</color>
+    <color name="ink">#F1E9DA</color>
+    <color name="muted">#A3ABBC</color>
+    <color name="gold">#D9A84A</color>
+    <color name="on_gold">#0B1120</color>
+    <color name="line">#26324A</color>
+    <color name="nav">#0E1526</color>
+    <color name="danger">#F0857A</color>
+    <color name="wa">#5BD08B</color>
+</resources>

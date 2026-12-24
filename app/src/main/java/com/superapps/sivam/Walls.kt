@@ -8,6 +8,7 @@ import android.content.Intent
 import android.database.Cursor
 import android.database.MatrixCursor
 import android.graphics.Bitmap
+import android.graphics.Rect
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -17,48 +18,46 @@ import android.provider.OpenableColumns
 import java.io.File
 import java.io.FileOutputStream
 
-/** Rendering at screen size, setting, saving and sharing. */
+/** Setting, saving and sharing pictures. */
 object Walls {
     const val PLAY_LINK = "https://play.google.com/store/apps/details?id=com.superapps.sivam"
+    const val MORE_APPS = "https://play.google.com/store/apps/developer?id=Super+Apps+for+India"
 
-    fun screenSize(c: Context): Pair<Int, Int> {
-        val dm = c.resources.displayMetrics
-        var w = minOf(dm.widthPixels, dm.heightPixels)
-        var h = maxOf(dm.widthPixels, dm.heightPixels)
-        // keep memory sane on very large screens
-        if (w > 1440) { h = h * 1440 / w; w = 1440 }
-        return w to h
+    /** Some phones (work profiles, kids modes, a few brands) don't let apps change the wallpaper. */
+    fun canSet(c: Context): Boolean {
+        val wm = WallpaperManager.getInstance(c)
+        return wm.isWallpaperSupported && wm.isSetWallpaperAllowed
     }
 
-    /** which: 1 = home, 2 = lock, 3 = both */
-    fun set(c: Context, bmp: Bitmap, which: Int) {
+    /** which: 1 = home, 2 = lock, 3 = both. crop: the part to show, in the bitmap's pixels. */
+    fun set(c: Context, bmp: Bitmap, crop: Rect?, which: Int) {
         val wm = WallpaperManager.getInstance(c)
         val flags = when (which) {
             1 -> WallpaperManager.FLAG_SYSTEM
             2 -> WallpaperManager.FLAG_LOCK
             else -> WallpaperManager.FLAG_SYSTEM or WallpaperManager.FLAG_LOCK
         }
-        wm.setBitmap(bmp, null, true, flags)
+        wm.setBitmap(bmp, crop, true, flags)
     }
 
     /** Saves into Pictures/Sivam. Returns true on success. */
-    fun save(c: Context, bmp: Bitmap): Boolean {
-        val name = "Sivam_${System.currentTimeMillis()}.png"
+    fun save(c: Context, bmp: Bitmap, tag: String): Boolean {
+        val name = "Sivam_${tag}_${System.currentTimeMillis()}.jpg"
         return try {
             if (Build.VERSION.SDK_INT >= 29) {
                 val v = ContentValues().apply {
                     put(MediaStore.Images.Media.DISPLAY_NAME, name)
-                    put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                    put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
                     put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Sivam")
                 }
                 val uri = c.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, v) ?: return false
-                c.contentResolver.openOutputStream(uri)?.use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) } ?: return false
+                c.contentResolver.openOutputStream(uri)?.use { bmp.compress(Bitmap.CompressFormat.JPEG, 95, it) } ?: return false
             } else {
                 @Suppress("DEPRECATION")
                 val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "Sivam")
                 dir.mkdirs()
                 val f = File(dir, name)
-                FileOutputStream(f).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                FileOutputStream(f).use { bmp.compress(Bitmap.CompressFormat.JPEG, 95, it) }
                 @Suppress("DEPRECATION")
                 c.sendBroadcast(Intent(Intent.ACTION_MEDIA_SCANNER_SCAN_FILE, Uri.fromFile(f)))
             }
@@ -67,11 +66,6 @@ object Walls {
             false
         }
     }
-
-    fun shareText(): String = L.t(
-        "இன்றைய சிவன் வால்பேப்பர் இதே படம் உங்க போனிலும் வேணுமா? சிவம் ஆப் இலவசம், இன்டர்நெட் தேவையில்லை:\n$PLAY_LINK",
-        "Today's Shiva wallpaper Want the same one on your phone? Sivam is free and works without internet:\n$PLAY_LINK"
-    )
 
     /** Shares the picture to WhatsApp if installed, otherwise the normal share sheet. */
     fun share(c: Context, bmp: Bitmap, whatsapp: Boolean) {
@@ -82,29 +76,31 @@ object Walls {
         val send = Intent(Intent.ACTION_SEND).apply {
             type = "image/jpeg"
             putExtra(Intent.EXTRA_STREAM, uri)
-            putExtra(Intent.EXTRA_TEXT, shareText())
+            putExtra(Intent.EXTRA_TEXT, c.getString(R.string.share_text, PLAY_LINK))
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         if (whatsapp) {
             for (pkg in arrayOf("com.whatsapp", "com.whatsapp.w4b")) {
-                try {
-                    c.startActivity(Intent(send).setPackage(pkg))
-                    return
-                } catch (_: Exception) { }
+                try { c.startActivity(Intent(send).setPackage(pkg)); return } catch (_: Exception) { }
             }
         }
-        c.startActivity(Intent.createChooser(send, L.t("அனுப்பு", "Send")).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+        c.startActivity(Intent.createChooser(send, c.getString(R.string.send_to)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
     }
 
+    /** Refer a friend: WhatsApp first, then any app. */
     fun shareApp(c: Context) {
         val send = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
-            putExtra(Intent.EXTRA_TEXT, L.t(
-                "தினமும் ஒரு புது சிவன் வால்பேப்பர். இன்டர்நெட் இல்லாமலும் வேலை செய்யும். சிவம் ஆப்:\n$PLAY_LINK",
-                "A new Shiva wallpaper every morning, works even without internet. Sivam app:\n$PLAY_LINK"
-            ))
+            putExtra(Intent.EXTRA_TEXT, c.getString(R.string.refer_text, PLAY_LINK))
         }
-        c.startActivity(Intent.createChooser(send, L.t("பகிர்", "Share")))
+        for (pkg in arrayOf("com.whatsapp", "com.whatsapp.w4b")) {
+            try { c.startActivity(Intent(send).setPackage(pkg)); return } catch (_: Exception) { }
+        }
+        c.startActivity(Intent.createChooser(send, c.getString(R.string.s_refer)))
+    }
+
+    fun moreApps(c: Context) {
+        try { c.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(MORE_APPS))) } catch (_: Exception) { }
     }
 }
 

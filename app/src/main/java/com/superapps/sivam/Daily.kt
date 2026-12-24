@@ -8,11 +8,12 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.os.Build
 import java.util.Calendar
 
-/** Morning wallpaper: optional auto-change plus a gentle notification with today's picture. */
+/** Morning wallpaper: optional auto-change plus a notification with the day's picture. */
 object Daily {
     private const val CHANNEL = "morning"
     private const val REQ = 7
@@ -35,50 +36,42 @@ object Daily {
 
     fun ensureChannel(c: Context) {
         val nm = c.getSystemService(NotificationManager::class.java)
-        if (nm.getNotificationChannel(CHANNEL) == null) {
-            val ch = NotificationChannel(CHANNEL, L.t("காலை வால்பேப்பர்", "Morning wallpaper"), NotificationManager.IMPORTANCE_DEFAULT)
-            ch.description = L.t("தினமும் காலையில் புது சிவன் வால்பேப்பர்", "A new Shiva wallpaper every morning")
-            nm.createNotificationChannel(ch)
-        }
+        nm.createNotificationChannel(NotificationChannel(CHANNEL, c.getString(R.string.n_channel), NotificationManager.IMPORTANCE_DEFAULT))
     }
 
-    fun runMorning(c: Context) {
-        Prefs.init(c)
+    private fun canNotify(c: Context) = Build.VERSION.SDK_INT < 33 ||
+        c.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+
+    fun runMorning(raw: Context) {
+        val c = Look.wrap(raw)
         val added = Remote.sync(c)
         val today = Catalog.today(c)
-        if (Prefs.knownLive.isNotEmpty() || Prefs.uploaderName.isNotEmpty()) {
-            val approved = Remote.newlyApproved()
-            if (approved > 0) notifyApproved(c, approved)
-        }
         var changed = false
-        if (Prefs.autoSet != 0 && today != null) {
+        if (Prefs.autoSet != 0 && today != null && Walls.canSet(c)) {
             try {
-                val full = Catalog.full(c, today)
-                if (full != null) { Walls.set(c, full, Prefs.autoSet); changed = true }
+                Remote.bitmap(c, today.photo, Size.HD, 4000)?.let { Walls.set(c, it, null, Prefs.autoSet); changed = true }
             } catch (_: Exception) { }
         }
-        if (Prefs.remind && today != null) notify(c, today, changed, added)
+        if (Prefs.remind && today != null && canNotify(c)) notify(c, today, changed, added)
+        if (Prefs.uploaderName.isNotEmpty()) {
+            val approved = Remote.newlyApproved()
+            if (approved > 0 && canNotify(c)) notifyApproved(c)
+        }
     }
 
     private fun notify(c: Context, today: Wall, changed: Boolean, added: Int) {
-        if (Build.VERSION.SDK_INT >= 33 &&
-            c.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return
         ensureChannel(c)
-        // the small picture is enough for a notification; the middle of a tall photo is where the subject usually is
-        val thumb: Bitmap? = try { Catalog.thumb(c, today, 360) } catch (e: Exception) { null }
-        val pic = thumb?.let { Bitmap.createBitmap(it, 0, (it.height - it.width / 2) / 2, it.width, it.width / 2) }
+        val thumb: Bitmap? = try { Remote.bitmap(c, today.photo, Size.THUMB, 480) } catch (e: Exception) { null }
+        val pic = thumb?.let { Bitmap.createBitmap(it, 0, maxOf(0, (it.height - it.width / 2) / 2), it.width, minOf(it.height, it.width / 2)) }
         val icon = thumb?.let { val s = minOf(it.width, it.height); Bitmap.createBitmap(it, 0, (it.height - s) / 2, s, s) }
-        val monday = Today.isMonday()
-        val days = Festival.daysLeft()
+        val ev = Remote.events(c).firstOrNull { it.day == Today.epochDay() }
         val title = when {
-            days == 0 -> L.t("இன்று மகா சிவராத்திரி. ஓம் நமசிவாய", "Maha Shivaratri today. Om Namah Shivaya")
-            days == 1 -> L.t("நாளை மகா சிவராத்திரி", "Maha Shivaratri is tomorrow")
-            monday -> L.t("சோமவாரம். இன்று சிவனுக்கு உகந்த நாள்", "Somavaram. Shiva's own day")
-            changed -> L.t("உங்க போனில் இன்றைய சிவன் படம் வந்தாச்சு", "Today's Shiva wallpaper is on your phone")
-            else -> L.t("இன்றைய சிவன் வால்பேப்பர் தயார்", "Today's Shiva wallpaper is ready")
+            ev != null -> c.getString(R.string.event_today, c.getString(Catalog.cat(ev.type).name))
+            changed -> c.getString(R.string.n_changed)
+            Today.isMonday() -> c.getString(R.string.n_monday)
+            else -> c.getString(R.string.n_daily)
         }
-        val text = if (added > 0) L.t("$added புது சிவன் படங்கள் வந்திருக்கு. தொட்டுப் பாருங்க", "$added new Shiva wallpapers just came in. Tap to see")
-            else L.t("தொட்டுப் பாருங்க, குடும்ப குரூப்புக்கும் அனுப்புங்க", "Tap to see it, and send it to the family group")
+        val text = if (added > 0) c.getString(R.string.n_new, added) else c.getString(R.string.n_text)
         val open = PendingIntent.getActivity(c, 1, Intent(c, ViewerActivity::class.java)
             .putExtra("ids", arrayOf(today.id)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
@@ -86,37 +79,33 @@ object Daily {
             .setSmallIcon(R.drawable.ic_notif)
             .setContentTitle(title)
             .setContentText(text)
-        if (pic != null && icon != null) b.setLargeIcon(icon).setStyle(Notification.BigPictureStyle().bigPicture(pic).setSummaryText(text))
-        val n = b
-            .setColor(col("#C8341E"))
+            .setColor(col("#D9A84A"))
             .setContentIntent(open)
             .setAutoCancel(true)
-            .build()
-        c.getSystemService(NotificationManager::class.java).notify(1, n)
+        if (pic != null && icon != null) b.setLargeIcon(icon).setStyle(Notification.BigPictureStyle().bigPicture(pic).setSummaryText(text))
+        c.getSystemService(NotificationManager::class.java).notify(1, b.build())
     }
-}
 
-/** "Your picture is in the app now" - the moment people share the app with friends. */
-private fun notifyApproved(c: Context, n: Int) {
-    if (Build.VERSION.SDK_INT >= 33 &&
-        c.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return
-    Daily.ensureChannel(c)
-    val open = PendingIntent.getActivity(c, 3, Intent(c, UploadActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-    val n2 = Notification.Builder(c, "morning")
-        .setSmallIcon(R.drawable.ic_notif)
-        .setContentTitle(L.t("உங்க படம் இப்போ எல்லோர் ஆப்பிலும்!", "Your picture is in everyone's app now!"))
-        .setContentText(L.t("$n படம் சேர்க்கப்பட்டது. நண்பர்களுக்கும் சொல்லுங்க", "$n added. Tell your friends to look for it"))
-        .setColor(col("#1F6B3F"))
-        .setContentIntent(open).setAutoCancel(true).build()
-    c.getSystemService(NotificationManager::class.java).notify(2, n2)
+    /** "Your picture is in everyone's app now": the moment people tell their friends. */
+    private fun notifyApproved(c: Context) {
+        ensureChannel(c)
+        val open = PendingIntent.getActivity(c, 3, Intent(c, UploadActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val n = Notification.Builder(c, CHANNEL)
+            .setSmallIcon(R.drawable.ic_notif)
+            .setContentTitle(c.getString(R.string.n_approved))
+            .setContentText(c.getString(R.string.n_approved_text))
+            .setColor(col("#D9A84A"))
+            .setContentIntent(open).setAutoCancel(true).build()
+        c.getSystemService(NotificationManager::class.java).notify(2, n)
+    }
 }
 
 class MorningReceiver : BroadcastReceiver() {
     override fun onReceive(c: Context, i: Intent) {
         val pending = goAsync()
         Thread {
-            try { Daily.runMorning(c) } finally {
+            try { Daily.runMorning(c) } catch (_: Exception) { } finally {
                 Daily.schedule(c)
                 pending.finish()
             }

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android 12+ splash: the logo on its own navy -->
+    <style name="SivamLaunch" parent="Sivam">
+        <item name="android:windowSplashScreenBackground">@color/logo_bg</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@mipmap/ic_launcher</item>
+    </style>
+</resources>

@@ -1,239 +1,400 @@
 package com.superapps.sivam
 
-import android.app.Activity
+import android.app.AlertDialog
+import android.app.TimePickerDialog
 import android.content.Intent
-import android.graphics.Bitmap
+import android.content.res.ColorStateList
 import android.graphics.Typeface
-import android.os.Build
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
-import android.util.LruCache
 import android.view.Gravity
 import android.view.View
-import android.view.ViewGroup
-import android.view.WindowInsets
-import android.widget.BaseAdapter
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ListView
+import android.widget.ScrollView
+import android.widget.Switch
 import android.widget.TextView
 
-/** The wallpapers page: today's card, Shivaratri countdown, category tabs and a two-column grid. */
-class MainActivity : Activity() {
-    private lateinit var list: ListView
-    private lateinit var header: View
-    private lateinit var tabs: LinearLayout
-    private val adapter = GridAdapter()
-
-    private var filter = Catalog.ALL
-    private var items: List<Wall> = emptyList()
-    private var lang = true
-
-    private var tileW = 0
-    private var tileH = 0
-    private var screenW = 0
-    private var screenH = 0
-
-    private val cache = object : LruCache<String, Bitmap>((Runtime.getRuntime().maxMemory() / 1024 / 6).toInt()) {
-        override fun sizeOf(key: String, value: Bitmap) = value.byteCount / 1024
-    }
-    private val loading = HashSet<String>()
+/** Home, Categories, Favourites and Settings, with a bottom bar. */
+class MainActivity : BaseActivity() {
+    private lateinit var pages: Array<View>
+    private lateinit var navItems: List<LinearLayout>
+    private lateinit var title: TextView
+    private lateinit var menuBtn: View
+    private lateinit var homeBox: LinearLayout
+    private lateinit var catBox: LinearLayout
+    private lateinit var setBox: LinearLayout
+    private lateinit var favAdapter: WallGridAdapter
+    private var tab = 0
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        Prefs.init(this)
-        lang = Prefs.tamil
-        setContentView(R.layout.activity_main)
-        list = findViewById(R.id.list)
-        header = layoutInflater.inflate(R.layout.header, list, false)
-        tabs = header.findViewById(R.id.tabs)
-        list.addHeaderView(header, null, false)
-        list.adapter = adapter
-        edgeToEdge()
+        tab = savedInstanceState?.getInt("tab") ?: 0
 
-        val dm = resources.displayMetrics
-        screenW = minOf(dm.widthPixels, dm.heightPixels)
-        screenH = maxOf(dm.widthPixels, dm.heightPixels)
-        tileW = (screenW - dp(22) - dp(20)) / 2
-        tileH = tileW * screenH / screenW
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(c(R.color.bg)) }
 
-        filter = savedInstanceState?.getInt("filter") ?: Catalog.ALL
-
-        header.findViewById<View>(R.id.settings).setOnClickListener {
-            startActivity(Intent(this, SettingsActivity::class.java))
+        // top bar
+        val top = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(6), 0, dp(6), dp(4))
         }
-        header.findViewById<View>(R.id.uploadBtn).setOnClickListener {
-            startActivity(Intent(this, UploadActivity::class.java))
+        menuBtn = iconButton(R.drawable.ic_menu, getString(R.string.menu)) { openMenu() }
+        title = text(getString(R.string.app_name), 22f, c(R.color.gold), true).apply { setPadding(dp(4), 0, 0, 0) }
+        val themeBtn = iconButton(if (Look.isDark(this)) R.drawable.ic_moon else R.drawable.ic_sun, getString(R.string.theme_toggle)) {
+            Prefs.theme = if (Look.isDark(this)) 1 else 2
+            recreate()
         }
-        header.findViewById<View>(R.id.todayCard).setOnClickListener { Catalog.today(this)?.let { ViewerActivity.open(this, listOf(it), 0) } }
-        header.findViewById<View>(R.id.todaySet).setOnClickListener { Catalog.today(this)?.let { Actions.askWhere(this, it) } }
+        top.addView(menuBtn); top.addView(title, lp(0, WRAP, 1f)); top.addView(themeBtn)
+        root.addView(top, lp(MATCH, WRAP))
 
-        bindHeader()
-        load()
+        // pages
+        val frame = FrameLayout(this)
+        homeBox = column(); catBox = column(); setBox = column()
+        val favList = ListView(this).apply {
+            divider = null; selector = android.graphics.drawable.ColorDrawable(0); clipToPadding = false
+            setPadding(0, dp(8), 0, dp(16))
+        }
+        favAdapter = WallGridAdapter(this, emptyList(), R.string.empty_fav)
+        favList.adapter = favAdapter
+        pages = arrayOf(scroll(homeBox), scroll(catBox), favList, scroll(setBox))
+        for (p in pages) frame.addView(p, FrameLayout.LayoutParams(MATCH, MATCH))
+        root.addView(frame, lp(MATCH, 0, 1f))
+
+        // bottom bar
+        val nav = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; setBackgroundColor(c(R.color.nav))
+            elevation = dpf(8f)
+        }
+        val tabs = listOf(
+            R.drawable.ic_home to R.string.tab_home, R.drawable.ic_grid to R.string.tab_categories,
+            R.drawable.ic_heart to R.string.tab_favourites, R.drawable.ic_settings to R.string.tab_settings,
+        )
+        navItems = tabs.mapIndexed { i, (ic, label) ->
+            LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+                setPadding(0, dp(8), 0, dp(8)); isClickable = true; isFocusable = true
+                background = ripple(null, 20f)
+                addView(icon(ic, c(R.color.muted), 24))
+                addView(text(getString(label), 12f, c(R.color.muted)).apply { gravity = Gravity.CENTER; setPadding(0, dp(2), 0, 0) })
+                setOnClickListener { show(i) }
+                nav.addView(this, lp(0, WRAP, 1f))
+            }
+        }
+        root.addView(nav, lp(MATCH, WRAP))
+        setContentView(root)
+        edgeToEdge(root) { t, b ->
+            top.setPadding(dp(6), t + dp(4), dp(6), dp(4))
+            nav.setPadding(0, 0, 0, b)
+        }
+
+        buildHome(); buildCategories(); buildSettings(); refreshFavs()
+        show(tab)
         Daily.schedule(this)
         Actions.bg {
             val added = Remote.sync(this)
-            Actions.ui { if (!isFinishing) { if (added != 0) { bindHeader(); load() } else if (items.isEmpty()) load() } }
+            Actions.ui { if (!isFinishing && (added != -1)) { buildHome(); buildCategories(); refreshFavs() } }
         }
     }
 
-    override fun onSaveInstanceState(out: Bundle) {
-        super.onSaveInstanceState(out)
-        out.putInt("filter", filter)
-    }
+    override fun onSaveInstanceState(out: Bundle) { super.onSaveInstanceState(out); out.putInt("tab", tab) }
 
     override fun onResume() {
         super.onResume()
-        if (lang != Prefs.tamil) { lang = Prefs.tamil; bindHeader() }
-        if (filter == Catalog.LIKED) load() else adapter.notifyDataSetChanged() // hearts may have changed
+        if (::favAdapter.isInitialized) refreshFavs()
     }
 
-    @Suppress("DEPRECATION")
-    private fun edgeToEdge() {
-        if (Build.VERSION.SDK_INT >= 30) window.setDecorFitsSystemWindows(false)
-        else window.decorView.systemUiVisibility =
-            View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-        list.setOnApplyWindowInsetsListener { v, insets ->
-            val top: Int; val bot: Int
-            if (Build.VERSION.SDK_INT >= 30) {
-                val sb = insets.getInsets(WindowInsets.Type.systemBars()); top = sb.top; bot = sb.bottom
-            } else { top = insets.systemWindowInsetTop; bot = insets.systemWindowInsetBottom }
-            v.setPadding(0, top, 0, bot + dp(16))
-            insets
-        }
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        Actions.onPermission(this, requestCode, grantResults)
     }
 
-    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+    private fun column() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, 0, 0, dp(24)) }
+    private fun scroll(v: View) = ScrollView(this).apply { isFillViewport = true; addView(v) }
 
-    private fun bindHeader() {
-        header.findViewById<TextView>(R.id.appTitle).text = L.t("சிவம்", "Sivam")
-        header.findViewById<TextView>(R.id.dateLine).text = Today.label()
-        header.findViewById<TextView>(R.id.uploadBtn).text = L.t("அனுப்பு", "Upload")
-
-        val cd = header.findViewById<View>(R.id.countdown)
-        val days = Festival.daysLeft()
-        if (days == null) cd.visibility = View.GONE else {
-            cd.visibility = View.VISIBLE
-            header.findViewById<TextView>(R.id.cdTitle).text = L.t("மகா சிவராத்திரி", "Maha Shivaratri")
-            header.findViewById<TextView>(R.id.cdSub).text = when (days) {
-                0 -> L.t("இன்று. ஓம் நமசிவாய", "Today. Om Namah Shivaya")
-                1 -> L.t("நாளை", "Tomorrow")
-                else -> L.t("இன்னும் $days நாள் இருக்கு", "$days days to go")
-            }
-            header.findViewById<TextView>(R.id.cdDays).text = if (days == 0) "ॐ" else days.toString()
-        }
-
-        val today = Catalog.today(this)
-        header.findViewById<View>(R.id.todayCard).visibility = if (today == null) View.GONE else View.VISIBLE
-        if (today != null) {
-        header.findViewById<TextView>(R.id.todayLabel).text =
-            if (Today.isMonday()) L.t("இன்றைய படம், சோமவாரம்", "Today's wallpaper, Somavaram") else L.t("இன்றைய படம்", "Today's wallpaper")
-        header.findViewById<TextView>(R.id.todayName).text = Catalog.title(this, today)
-        header.findViewById<TextView>(R.id.todaySub).text = L.t("இன்று எல்லோருக்கும் இதே படம்", "Everyone gets this one today")
-        header.findViewById<TextView>(R.id.todaySet).text = L.t("இப்போ வை", "Set now")
-        val frame = header.findViewById<View>(R.id.todayFrame)
-        frame.clipToOutline = true
-        thumb(header.findViewById(R.id.todayImg), today)
-        }
-
-        buildTabs()
-    }
-
-    private fun buildTabs() {
-        tabs.removeAllViews()
-        val cats = Catalog.usedCategories(this)
-        if (filter >= 0 && filter !in cats) filter = Catalog.ALL
-        val ids = intArrayOf(Catalog.ALL, Catalog.LIKED) + cats.toIntArray()
-        for (f in ids) {
-            val name = when (f) {
-                Catalog.ALL -> L.t("எல்லாம்", "All")
-                Catalog.LIKED -> L.t("பிடித்தவை", "Liked")
-                else -> Remote.categoryName(Catalog.CATS[f])
-            }
-            val on = f == filter
-            tabs.addView(TextView(this).apply {
-                text = name
-                textSize = 17f
-                setTextColor(getColor(if (on) R.color.ink else R.color.muted))
+    private fun show(i: Int) {
+        tab = i
+        pages.forEachIndexed { k, p -> p.visibility = if (k == i) View.VISIBLE else View.GONE }
+        navItems.forEachIndexed { k, item ->
+            val on = k == i
+            (item.getChildAt(0) as ImageView).imageTintList = ColorStateList.valueOf(c(if (on) R.color.gold else R.color.muted))
+            (item.getChildAt(1) as TextView).apply {
+                setTextColor(c(if (on) R.color.gold else R.color.muted))
                 typeface = if (on) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-                gravity = Gravity.CENTER
-                setPadding(dp(10), dp(10), dp(10), dp(12))
-                if (on) setBackgroundResource(R.drawable.tab_on)
-                isClickable = true
-                setOnClickListener {
-                    if (filter != f) { filter = f; buildTabs(); load(); list.setSelectionFromTop(1, dp(8)) }
+            }
+            item.isSelected = on
+        }
+        title.text = getString(if (i == 0) R.string.app_name else arrayOf(R.string.app_name, R.string.tab_categories, R.string.tab_favourites, R.string.tab_settings)[i])
+        title.setTextColor(c(if (i == 0) R.color.gold else R.color.ink))
+    }
+
+    private fun openMenu() {
+        val items = arrayOf(getString(R.string.s_upload), getString(R.string.s_credits), getString(R.string.s_refer), getString(R.string.s_more))
+        AlertDialog.Builder(this).setItems(items) { _, which ->
+            when (which) {
+                0 -> startActivity(Intent(this, UploadActivity::class.java))
+                1 -> startActivity(Intent(this, CreditsActivity::class.java))
+                2 -> Walls.shareApp(this)
+                else -> Walls.moreApps(this)
+            }
+        }.show()
+    }
+
+    // ---------------- Home ----------------
+
+    private fun sectionHead(label: Int, onSeeAll: (() -> Unit)?): View = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+        setPadding(dp(16), dp(22), dp(8), dp(10))
+        addView(text(getString(label), 18f, c(R.color.ink), true), lp(0, WRAP, 1f))
+        if (onSeeAll != null) addView(text(getString(R.string.see_all), 15f, c(R.color.gold), true).apply {
+            setPadding(dp(12), dp(10), dp(12), dp(10)); background = ripple(null, 16f)
+            isClickable = true; setOnClickListener { onSeeAll() }
+        })
+    }
+
+    private fun buildHome() {
+        homeBox.removeAllViews()
+        homeBox.addView(text(getString(R.string.mantra), 15f, c(R.color.gold)).apply { setPadding(dp(16), 0, dp(16), dp(12)) })
+        val all = Catalog.all(this)
+        if (!Remote.online && all.isNotEmpty())
+            homeBox.addView(text(getString(R.string.offline), 14f, c(R.color.muted)).apply { setPadding(dp(16), 0, dp(16), dp(10)) })
+
+        // daily wallpaper
+        Catalog.today(this)?.let { w ->
+            val h = dp(220)
+            val hero = FrameLayout(this).apply {
+                background = round(c(R.color.surface2), 20f); clipToOutline = true
+                isClickable = true; foreground = ripple(null, 20f)
+                setOnClickListener { ViewerActivity.open(this@MainActivity, listOf(w), 0) }
+            }
+            val img = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP; contentDescription = getString(R.string.daily_wallpaper) }
+            hero.addView(img, FrameLayout.LayoutParams(MATCH, h))
+            Images.load(this, img, w, Size.HD, resources.displayMetrics.widthPixels)
+            val shade = View(this).apply {
+                // keeps the white words readable on any picture
+                background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0x00000000, 0xCC000000.toInt()))
+            }
+            hero.addView(shade, FrameLayout.LayoutParams(MATCH, dp(120), Gravity.BOTTOM))
+            val bar = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(16), 0, dp(12), dp(14))
+                val words = LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    addView(text(getString(R.string.daily_wallpaper), 17f, 0xFFFFFFFF.toInt(), true))
+                    addView(text(getString(R.string.daily_sub), 13f, 0xDDFFFFFF.toInt()))
                 }
-            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                marginStart = dp(4); marginEnd = dp(4)
+                addView(words, lp(0, WRAP, 1f))
+                addView(goldButton(getString(R.string.set_now)) { Actions.askWhere(this@MainActivity, w) }, lp(WRAP, dp(44)))
+            }
+            hero.addView(bar, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM))
+            homeBox.addView(hero, lp(MATCH, h).apply { setMargins(dp(16), 0, dp(16), 0) })
+        }
+
+        // next special day
+        Catalog.nextEvent(this)?.let { ev ->
+            val days = (ev.day - Today.epochDay()).toInt()
+            if (days <= 10) {
+                val name = getString(Catalog.cat(ev.type).name)
+                val line = when (days) {
+                    0 -> getString(R.string.event_today, name)
+                    1 -> getString(R.string.event_tomorrow, name)
+                    else -> getString(R.string.event_in_days, name, days)
+                }
+                val has = Catalog.count(this, ev.type) > 0
+                val card = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(14), dp(12), dp(10), dp(12))
+                    background = ripple(round(c(R.color.surface), 16f, c(R.color.line)), 16f)
+                    addView(icon(R.drawable.ic_bell, c(R.color.gold), 26))
+                    addView(LinearLayout(this@MainActivity).apply {
+                        orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, 0, 0)
+                        addView(text(line, 16f, c(R.color.ink), true))
+                        if (has) addView(text(getString(R.string.event_open), 13f, c(R.color.muted)))
+                    }, lp(0, WRAP, 1f))
+                    if (has) {
+                        addView(icon(R.drawable.ic_chevron, c(R.color.muted), 20))
+                        isClickable = true
+                        setOnClickListener { GridActivity.open(this@MainActivity, ev.type) }
+                    }
+                }
+                homeBox.addView(card, lp(MATCH, WRAP).apply { setMargins(dp(16), dp(14), dp(16), 0) })
+            }
+        }
+
+        if (all.isEmpty()) {
+            homeBox.addView(text(getString(R.string.empty_all), 16f, c(R.color.muted)).apply {
+                gravity = Gravity.CENTER; setPadding(dp(28), dp(48), dp(28), dp(16))
             })
+            homeBox.addView(goldButton(getString(R.string.s_upload)) { startActivity(Intent(this, UploadActivity::class.java)) },
+                lp(WRAP, dp(48)).apply { gravity = Gravity.CENTER_HORIZONTAL })
+            return
         }
-    }
 
-    private fun load() {
-        items = Catalog.forFilter(this, filter)
-        adapter.notifyDataSetChanged()
-    }
-
-    /** Thumbnails are drawn in the background and kept in a small memory cache. */
-    private fun thumb(img: ImageView, w: Wall) {
-        img.tag = w.id
-        val hit = cache.get(w.id)
-        if (hit != null) { img.setImageBitmap(hit); return }
-        img.setImageDrawable(null)
-        if (!loading.add(w.id)) return
-        val tw = maxOf(tileW, 160); val th = tw * screenH / screenW
-        Actions.bg {
-            val b = try { Catalog.thumb(this, w, tw) } catch (e: Exception) { null }
-            Actions.ui {
-                loading.remove(w.id)
-                if (b == null) return@ui // offline and never seen: stays a blank paper tile
-                cache.put(w.id, b)
-                if (isFinishing) return@ui
-                // the view may have been recycled for another tile meanwhile
-                if (img.tag == w.id) img.setImageBitmap(b)
-                else adapter.notifyDataSetChanged()
-            }
-        }
-    }
-
-    private inner class GridAdapter : BaseAdapter() {
-        override fun getCount() = if (items.isEmpty()) 1 else (items.size + 1) / 2
-        override fun getItem(position: Int): Any? = null
-        override fun getItemId(position: Int) = position.toLong()
-        override fun getViewTypeCount() = 2
-        override fun getItemViewType(position: Int) = if (items.isEmpty()) 1 else 0
-
-        override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
-            if (items.isEmpty()) {
-                val tv = (convertView as? TextView) ?: TextView(this@MainActivity).apply {
-                    textSize = 17f; setTextColor(getColor(R.color.muted)); setLineSpacing(0f, 1.25f)
-                    setPadding(dp(28), dp(40), dp(28), dp(40)); gravity = Gravity.CENTER
+        // collections
+        val cats = Catalog.CATS.filter { Catalog.count(this, it.key) > 0 }
+        if (cats.isNotEmpty()) {
+            homeBox.addView(sectionHead(R.string.explore) { show(1) })
+            val tileH = dp(200)
+            cats.take(6).chunked(2).forEach { pair ->
+                val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(16), 0, dp(16), dp(14)) }
+                pair.forEachIndexed { k, cat ->
+                    if (k == 1) row.addView(View(this), lp(dp(12), 1))
+                    val cell = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+                    val t = WallGridAdapter.tile(this, tileH)
+                    t.getChildAt(1).visibility = View.GONE
+                    Catalog.cover(this, cat.key)?.let { Images.load(this, t.getChildAt(0) as ImageView, it, Size.THUMB, 480) }
+                    t.contentDescription = getString(cat.name)
+                    t.setOnClickListener { GridActivity.open(this, cat.key) }
+                    cell.addView(t, lp(MATCH, tileH))
+                    cell.addView(text(getString(cat.name), 14f, c(R.color.ink), true).apply { gravity = Gravity.CENTER; setPadding(0, dp(6), 0, 0) }, lp(MATCH, WRAP))
+                    row.addView(cell, lp(0, WRAP, 1f))
                 }
-                tv.text = if (filter == Catalog.LIKED) L.t(
-                    "இன்னும் எதுவும் இல்லை. ஒரு படத்தைத் திறந்து இதயத்தைத் தொடுங்க, அது இங்கே வரும்.",
-                    "Nothing here yet. Open a wallpaper and tap the heart, it will show up here.")
-                else L.t(
-                    "படங்கள் வந்துகொண்டிருக்கின்றன. முதல் முறை இன்டர்நெட் வேணும். உங்ககிட்ட நல்ல சிவன் படம் இருந்தா மேலே \"அனுப்பு\" தொட்டு அனுப்புங்க.",
-                    "Wallpapers are on their way. The first time needs internet. Got a good Shiva picture? Tap \"Upload\" above to send it.")
-                return tv
+                if (pair.size == 1) { row.addView(View(this), lp(dp(12), 1)); row.addView(View(this), lp(0, 1, 1f)) }
+                homeBox.addView(row)
             }
-            val row = convertView ?: layoutInflater.inflate(R.layout.row_two, parent, false)
-            bind(row, R.id.cellA, R.id.imgA, R.id.heartA, position * 2)
-            bind(row, R.id.cellB, R.id.imgB, R.id.heartB, position * 2 + 1)
-            return row
         }
 
-        private fun bind(row: View, cellId: Int, imgId: Int, heartId: Int, i: Int) {
-            val cell = row.findViewById<View>(cellId)
-            if (i >= items.size) { cell.visibility = View.INVISIBLE; cell.setOnClickListener(null); return }
-            cell.visibility = View.VISIBLE
-            cell.clipToOutline = true
-            val w = items[i]
-            val img = row.findViewById<ImageView>(imgId)
-            if (img.layoutParams.height != tileH) { img.layoutParams.height = tileH; img.requestLayout() }
-            thumb(img, w)
-            row.findViewById<View>(heartId).visibility = if (Likes.has(w.id)) View.VISIBLE else View.GONE
-            cell.contentDescription = Catalog.title(this@MainActivity, w)
-            cell.setOnClickListener { ViewerActivity.open(this@MainActivity, items, i) }
+        // latest
+        homeBox.addView(sectionHead(R.string.latest) { GridActivity.open(this, "") })
+        val tileW = (resources.displayMetrics.widthPixels - dp(44)) / 2
+        val tileH = (tileW * 1.72f).toInt()
+        all.take(6).chunked(2).forEachIndexed { r, pair ->
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(16), 0, dp(16), dp(12)) }
+            pair.forEachIndexed { k, w ->
+                if (k == 1) row.addView(View(this), lp(dp(12), 1))
+                val t = WallGridAdapter.tile(this, tileH)
+                t.getChildAt(1).visibility = if (Likes.has(w.id)) View.VISIBLE else View.GONE
+                Images.load(this, t.getChildAt(0) as ImageView, w, Size.THUMB, 480)
+                t.contentDescription = Catalog.title(this, w)
+                t.setOnClickListener { ViewerActivity.open(this, all, r * 2 + k) }
+                row.addView(t, lp(0, tileH, 1f))
+            }
+            if (pair.size == 1) { row.addView(View(this), lp(dp(12), 1)); row.addView(View(this), lp(0, 1, 1f)) }
+            homeBox.addView(row)
         }
+    }
+
+    // ---------------- Categories ----------------
+
+    private fun buildCategories() {
+        catBox.removeAllViews()
+        for (cat in Catalog.CATS) {
+            val n = Catalog.count(this, cat.key)
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(16), dp(10), dp(12), dp(10)); background = ripple(null, 0f)
+                isClickable = true; setOnClickListener { GridActivity.open(this@MainActivity, cat.key) }
+            }
+            val th = WallGridAdapter.tile(this, dp(72))
+            th.getChildAt(1).visibility = View.GONE; th.isClickable = false; th.foreground = null
+            Catalog.cover(this, cat.key)?.let { Images.load(this, th.getChildAt(0) as ImageView, it, Size.THUMB, 240) }
+            row.addView(th, lp(dp(54), dp(72)))
+            row.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL; setPadding(dp(14), 0, 0, 0)
+                addView(text(getString(cat.name), 17f, c(R.color.ink), true))
+                addView(text(if (n > 0) getString(R.string.count_walls, n) else getString(R.string.empty_cat), 14f, c(R.color.muted)))
+            }, lp(0, WRAP, 1f))
+            row.addView(icon(R.drawable.ic_chevron, c(R.color.muted), 20))
+            catBox.addView(row)
+            catBox.addView(View(this).apply { setBackgroundColor(c(R.color.line)) }, lp(MATCH, dp(1)).apply { marginStart = dp(84) })
+        }
+    }
+
+    private fun refreshFavs() {
+        favAdapter.walls = Catalog.liked(this)
+        favAdapter.notifyDataSetChanged()
+    }
+
+    // ---------------- Settings ----------------
+
+    private fun setRow(ic: Int, label: String, value: String?, onClick: () -> Unit) {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16), dp(14), dp(12), dp(14)); minimumHeight = dp(60)
+            background = ripple(null, 0f); isClickable = true; setOnClickListener { onClick() }
+        }
+        row.addView(icon(ic, c(R.color.gold), 24))
+        row.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dp(16), 0, 0, 0)
+            addView(text(label, 17f, c(R.color.ink)))
+            if (value != null) addView(text(value, 14f, c(R.color.muted)))
+        }, lp(0, WRAP, 1f))
+        row.addView(icon(R.drawable.ic_chevron, c(R.color.muted), 18))
+        setBox.addView(row)
+    }
+
+    private fun setToggle(ic: Int, label: String, sub: String?, on: Boolean, onChange: (Boolean) -> Unit) {
+        val sw = Switch(this).apply { isChecked = on }
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16), dp(14), dp(12), dp(14)); minimumHeight = dp(60)
+            background = ripple(null, 0f); isClickable = true; setOnClickListener { sw.toggle() }
+        }
+        sw.setOnCheckedChangeListener { _, v -> onChange(v) }
+        row.addView(icon(ic, c(R.color.gold), 24))
+        row.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dp(16), 0, 0, 0)
+            addView(text(label, 17f, c(R.color.ink)))
+            if (sub != null) addView(text(sub, 14f, c(R.color.muted)))
+        }, lp(0, WRAP, 1f))
+        row.addView(sw)
+        setBox.addView(row)
+    }
+
+    private fun setHead(res: Int) {
+        setBox.addView(text(getString(res), 14f, c(R.color.gold), true).apply { setPadding(dp(16), dp(20), dp(16), dp(4)) })
+    }
+
+    private fun buildSettings() {
+        setBox.removeAllViews()
+        setHead(R.string.s_language)
+        val langIdx = Look.LANGS.indexOf(Look.lang(this))
+        setRow(R.drawable.ic_globe, getString(R.string.s_language), Look.LANG_NAMES[maxOf(0, langIdx)]) {
+            AlertDialog.Builder(this).setTitle(R.string.s_language)
+                .setSingleChoiceItems(Look.LANG_NAMES, langIdx) { d, which -> d.dismiss(); Prefs.lang = Look.LANGS[which]; Daily.schedule(this); recreate() }
+                .show()
+        }
+        val themes = arrayOf(getString(R.string.theme_system), getString(R.string.theme_light), getString(R.string.theme_dark))
+        setRow(R.drawable.ic_palette, getString(R.string.s_theme), themes[Prefs.theme]) {
+            AlertDialog.Builder(this).setTitle(R.string.s_theme)
+                .setSingleChoiceItems(themes, Prefs.theme) { d, which -> d.dismiss(); Prefs.theme = which; recreate() }
+                .show()
+        }
+
+        setHead(R.string.s_daily)
+        val autos = arrayOf(getString(R.string.s_auto_off), getString(R.string.home_screen), getString(R.string.lock_screen), getString(R.string.both))
+        setRow(R.drawable.ic_set, getString(R.string.s_auto), autos[Prefs.autoSet]) {
+            if (!Walls.canSet(this)) { toast(R.string.not_supported); return@setRow }
+            AlertDialog.Builder(this).setTitle(R.string.s_auto)
+                .setSingleChoiceItems(autos, Prefs.autoSet) { d, which -> d.dismiss(); Prefs.autoSet = which; Daily.schedule(this); buildSettings() }
+                .show()
+        }
+        setToggle(R.drawable.ic_bell, getString(R.string.s_notif), getString(R.string.s_notif_sub), Prefs.remind) {
+            Prefs.remind = it; if (it) Actions.askNotif(this); Daily.schedule(this)
+        }
+        val time = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT, java.util.Locale(Look.lang(this)))
+            .format(java.util.Calendar.getInstance().apply { set(java.util.Calendar.HOUR_OF_DAY, Prefs.hour); set(java.util.Calendar.MINUTE, Prefs.minute) }.time)
+        setRow(R.drawable.ic_clock, getString(R.string.s_time), time) {
+            TimePickerDialog(this, { _, h, m -> Prefs.hour = h; Prefs.minute = m; Daily.schedule(this); buildSettings() },
+                Prefs.hour, Prefs.minute, android.text.format.DateFormat.is24HourFormat(this)).show()
+        }
+
+        setHead(R.string.download)
+        val qs = arrayOf(getString(R.string.s_quality_ask), getString(R.string.q_hd), getString(R.string.q_fhd), getString(R.string.q_4k))
+        setRow(R.drawable.ic_quality, getString(R.string.s_quality), qs[Prefs.quality]) {
+            AlertDialog.Builder(this).setTitle(R.string.s_quality)
+                .setSingleChoiceItems(qs, Prefs.quality) { d, which -> d.dismiss(); Prefs.quality = which; buildSettings() }
+                .show()
+        }
+        setToggle(R.drawable.ic_bell, getString(R.string.s_sound), null, Prefs.sound) { Prefs.sound = it }
+        setRow(R.drawable.ic_upload, getString(R.string.s_upload), getString(R.string.s_upload_sub)) { startActivity(Intent(this, UploadActivity::class.java)) }
+        setRow(R.drawable.ic_credit, getString(R.string.s_credits), null) { startActivity(Intent(this, CreditsActivity::class.java)) }
+        setRow(R.drawable.ic_refer, getString(R.string.s_refer), getString(R.string.s_refer_sub)) { Walls.shareApp(this) }
+        setRow(R.drawable.ic_apps, getString(R.string.s_more), getString(R.string.s_more_sub)) { Walls.moreApps(this) }
+
+        setBox.addView(text(getString(R.string.s_privacy), 14f, c(R.color.muted)).apply { setPadding(dp(16), dp(20), dp(16), dp(4)) })
+        val ver = try { packageManager.getPackageInfo(packageName, 0).versionName } catch (e: Exception) { "" }
+        setBox.addView(text("${getString(R.string.app_name)} $ver", 13f, c(R.color.muted)).apply { setPadding(dp(16), dp(4), dp(16), dp(16)) })
     }
 }

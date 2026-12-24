@@ -1,6 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- a single date sheet: paper with a turmeric binding strip on top -->
-<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item><shape><solid android:color="#E9A23B" /><corners android:radius="3dp" /></shape></item>
-    <item android:top="5dp"><shape><solid android:color="@color/paper" /><corners android:bottomLeftRadius="3dp" android:bottomRightRadius="3dp" /></shape></item>
-</layer-list>

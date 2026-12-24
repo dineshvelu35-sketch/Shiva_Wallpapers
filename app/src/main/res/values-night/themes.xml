@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Sivam" parent="android:Theme.Material.NoActionBar">
+        <item name="android:colorPrimary">@color/gold</item>
+        <item name="android:colorAccent">@color/gold</item>
+        <item name="android:windowBackground">@color/bg</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:textColorPrimary">@color/ink</item>
+        <item name="android:alertDialogTheme">@style/SivamDialog</item>
+    </style>
+    <style name="SivamViewer" parent="Sivam">
+        <item name="android:windowBackground">@color/logo_bg</item>
+    </style>
+    <style name="SivamDialog" parent="android:Theme.Material.Dialog.Alert">
+        <item name="android:colorAccent">@color/gold</item>
+        <item name="android:textColorPrimary">@color/ink</item>
+    </style>
+</resources>

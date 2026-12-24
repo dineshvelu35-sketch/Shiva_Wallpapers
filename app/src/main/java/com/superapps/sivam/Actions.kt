@@ -5,68 +5,94 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.graphics.Rect
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.widget.Toast
 import java.util.concurrent.Executors
 
-/** Set / save / send, shared by the wallpapers page and the full-screen viewer. */
+/** Set / download / send, shared by every screen. */
 object Actions {
-    private val work = Executors.newFixedThreadPool(2)
+    private val work = Executors.newFixedThreadPool(3)
     private val main = Handler(Looper.getMainLooper())
     private var busy = false
-    var pendingSave: Pair<Wall, Bitmap?>? = null
+    private var pendingSave: Pair<Wall, Int>? = null
 
     fun bg(task: () -> Unit) { work.execute(task) }
     fun ui(task: () -> Unit) { main.post(task) }
 
-    private fun toast(a: Activity, ta: String, en: String, long: Boolean = false) {
-        Toast.makeText(a, L.t(ta, en), if (long) Toast.LENGTH_LONG else Toast.LENGTH_SHORT).show()
-    }
+    private fun toast(a: Activity, res: Int) = Toast.makeText(a, res, Toast.LENGTH_LONG).show()
 
-    private fun full(a: Activity, w: Wall, ready: Bitmap?): Bitmap =
-        if (ready != null && !ready.isRecycled) ready
-        else Catalog.full(a, w) ?: throw IllegalStateException("offline")
+    private fun hd(a: Activity, w: Wall, ready: Bitmap?): Bitmap? =
+        if (ready != null && !ready.isRecycled) ready else Remote.bitmap(a, w.photo, Size.HD, 4000)
 
-    fun askWhere(a: Activity, w: Wall, ready: Bitmap? = null) {
-        val items = arrayOf(L.t("முகப்புத் திரை", "Home screen"), L.t("பூட்டுத் திரை", "Lock screen"), L.t("இரண்டிலும்", "Both"))
+    /** crop: the part of `ready` the person chose in the viewer (null = let the phone decide). */
+    fun askWhere(a: Activity, w: Wall, ready: Bitmap? = null, crop: Rect? = null) {
+        if (!Walls.canSet(a)) { toast(a, R.string.not_supported); return }
+        val items = arrayOf(a.getString(R.string.home_screen), a.getString(R.string.lock_screen), a.getString(R.string.both))
         AlertDialog.Builder(a)
-            .setTitle(L.t("எங்கே வைக்கணும்?", "Set wallpaper on"))
-            .setItems(items) { _, which -> set(a, w, which + 1, ready) }
-            .setNegativeButton(L.t("வேண்டாம்", "Cancel"), null)
+            .setTitle(R.string.set_where)
+            .setItems(items) { _, which -> set(a, w, which + 1, ready, crop) }
+            .setNegativeButton(R.string.cancel, null)
             .show()
     }
 
-    private fun set(a: Activity, w: Wall, which: Int, ready: Bitmap?) {
+    private fun set(a: Activity, w: Wall, which: Int, ready: Bitmap?, crop: Rect?) {
         if (busy) return
         busy = true
-        toast(a, "வைக்கிறோம்...", "Setting...")
+        Toast.makeText(a, R.string.setting, Toast.LENGTH_SHORT).show()
         bg {
-            val ok = try { Walls.set(a, full(a, w, ready), which); true } catch (e: Exception) { false }
+            val ok = try {
+                val b = hd(a, w, ready) ?: throw IllegalStateException("offline")
+                Walls.set(a, b, if (b === ready) crop else null, which); true
+            } catch (e: Exception) { false }
             ui {
                 busy = false
                 if (ok) {
                     Prefs.setCount = Prefs.setCount + 1
-                    toast(a, "வைத்தாச்சு. ஓம் நமசிவாய", "Done. Om Namah Shivaya", true)
+                    toast(a, R.string.set_done)
                     if (Prefs.setCount == 1 && !a.isFinishing) offerMorning(a)
-                } else toast(a, "முடியலை. இன்டர்நெட் இருக்கான்னு பாருங்க", "That didn't work. Check your internet and try again", true)
+                } else toast(a, R.string.failed_net)
             }
         }
     }
 
-    fun save(a: Activity, w: Wall, ready: Bitmap? = null) {
+    /** Download: uses the quality picked in Settings, or asks. */
+    fun download(a: Activity, w: Wall) {
+        val p = Remote.find(a, w.photo)
+        val has4k = p?.is4k == true
+        val q = Prefs.quality
+        if (q != 0) { save(a, w, if (q == 3 && !has4k) 2 else q); return }
+        val items = arrayOf(a.getString(R.string.q_hd), a.getString(R.string.q_fhd),
+            a.getString(if (has4k) R.string.q_4k else R.string.q_4k_na))
+        AlertDialog.Builder(a)
+            .setTitle(R.string.quality_title)
+            .setItems(items) { _, which -> save(a, w, if (which == 2 && !has4k) 2 else which + 1) }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
+    /** quality: 1 = HD 720p, 2 = Full HD, 3 = 4K */
+    private fun save(a: Activity, w: Wall, quality: Int) {
         if (Build.VERSION.SDK_INT < 29 && a.checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
-            pendingSave = w to ready
+            pendingSave = w to quality
             a.requestPermissions(arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE), 1)
             return
         }
+        Toast.makeText(a, R.string.loading, Toast.LENGTH_SHORT).show()
         bg {
-            val ok = try { Walls.save(a, full(a, w, ready)) } catch (e: Exception) { false }
-            ui {
-                if (ok) toast(a, "கேலரியில் சேமித்தாச்சு (Pictures/Sivam)", "Saved to your gallery (Pictures/Sivam)", true)
-                else toast(a, "சேமிக்க முடியலை", "Couldn't save", true)
-            }
+            val ok = try {
+                val b = when (quality) {
+                    3 -> Remote.bitmap(a, w.photo, Size.FULL, 8000)
+                    else -> Remote.bitmap(a, w.photo, Size.HD, 4000)
+                }
+                if (b == null) false else {
+                    val out = if (quality == 1 && b.width > 720) Bitmap.createScaledBitmap(b, 720, b.height * 720 / b.width, true) else b
+                    Walls.save(a, out, arrayOf("", "HD", "FHD", "4K")[quality])
+                }
+            } catch (e: Exception) { false }
+            ui { toast(a, if (ok) R.string.saved else R.string.failed_net) }
         }
     }
 
@@ -78,14 +104,13 @@ object Actions {
         pendingSave = null
     }
 
-    fun whatsapp(a: Activity, w: Wall, ready: Bitmap? = null) {
+    fun share(a: Activity, w: Wall, ready: Bitmap?, whatsapp: Boolean) {
         bg {
-            val b = try { full(a, w, ready) } catch (e: Exception) { null }
+            val b = try { hd(a, w, ready) } catch (e: Exception) { null }
             ui {
-                if (b == null || a.isFinishing) return@ui
-                try { Walls.share(a, b, true) } catch (e: Exception) {
-                    toast(a, "அனுப்ப முடியலை", "Couldn't send", true)
-                }
+                if (a.isFinishing) return@ui
+                if (b == null) { toast(a, R.string.failed_net); return@ui }
+                try { Walls.share(a, b, whatsapp) } catch (e: Exception) { toast(a, R.string.failed_net) }
             }
         }
     }
@@ -95,20 +120,18 @@ object Actions {
         if (Prefs.askedNotif) return
         Prefs.askedNotif = true
         AlertDialog.Builder(a)
-            .setTitle(L.t("தினமும் காலையில் புது படம்?", "A new picture every morning?"))
-            .setMessage(L.t(
-                "காலை 6 மணிக்கு அன்றைய சிவன் வால்பேப்பர் தானாகவே உங்க போனில் மாறும். ஒரு சின்ன அறிவிப்பும் வரும். நேரத்தை அமைப்புகளில் மாற்றலாம்.",
-                "At 6 AM your phone gets that day's Shiva wallpaper by itself, with a small notification. You can change the time in settings."))
-            .setPositiveButton(L.t("சரி, மாத்துங்க", "Yes, please")) { _, _ ->
+            .setTitle(R.string.offer_title)
+            .setMessage(R.string.offer_msg)
+            .setPositiveButton(R.string.offer_yes) { _, _ ->
                 Prefs.autoSet = 3; Prefs.remind = true
                 Daily.schedule(a)
                 askNotif(a)
             }
-            .setNegativeButton(L.t("வேண்டாம்", "No thanks")) { _, _ -> askNotif(a) }
+            .setNegativeButton(R.string.offer_no) { _, _ -> askNotif(a) }
             .show()
     }
 
-    private fun askNotif(a: Activity) {
+    fun askNotif(a: Activity) {
         if (Build.VERSION.SDK_INT >= 33 && a.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             a.requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 2)
         }
