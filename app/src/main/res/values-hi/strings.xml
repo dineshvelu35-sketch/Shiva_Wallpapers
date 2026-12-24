@@ -64,6 +64,7 @@
     <string name="lic_own">शिवम् के लिए बनाया गया</string>
     <string name="lic_permission">बनाने वाले की अनुमति से</string>
     <string name="lic_ccby">Creative Commons CC BY 4.0</string>
+    <string name="lic_ccby2">Creative Commons CC BY 2.0</string>
     <string name="lic_cc0">CC0, कोई भी इस्तेमाल कर सकता है</string>
     <string name="lic_pd">सार्वजनिक डोमेन</string>
     <string name="lic_ai">AI से बनी कलाकृति</string>

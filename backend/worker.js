@@ -23,7 +23,7 @@
 //   POST /admin/api/edit         {id, title, category, credit, licence}
 
 const CATEGORIES = ["mahadev", "adiyogi", "lingam", "parvati", "nataraja", "kailash", "temples", "trishul", "minimal", "mantra", "shivaratri", "pradosham"];
-const LICENCES = ["uploader", "own", "permission", "ccby", "cc0", "pd", "ai"];
+const LICENCES = ["uploader", "own", "permission", "ccby", "ccby2", "cc0", "pd", "ai"];
 
 // Special days, India dates. Add new years here; the app picks them up with the list.
 const EVENTS = [
@@ -301,7 +301,7 @@ select,input[type=text],input[type=password]{border:1.5px solid var(--ink);borde
 </main></div>
 <script>
 const CATS=[["mahadev","Mahadev"],["adiyogi","Adiyogi"],["lingam","Shiva Lingam"],["parvati","Shiva & Parvati"],["nataraja","Nataraja"],["kailash","Mount Kailash"],["temples","Shiva Temples"],["trishul","Trishul & Damru"],["minimal","Minimal & AMOLED"],["mantra","Mantra Wallpapers"],["shivaratri","Maha Shivaratri special"],["pradosham","Pradosham special"]];
-const LICS=[["own","Own work"],["permission","Used with permission"],["ccby","CC BY 4.0"],["cc0","CC0"],["pd","Public domain"],["ai","AI made (own prompt)"],["uploader","Shared by uploader"]];
+const LICS=[["own","Own work"],["permission","Used with permission"],["ccby","CC BY 4.0"],["ccby2","CC BY 2.0"],["cc0","CC0"],["pd","Public domain"],["ai","AI made (own prompt)"],["uploader","Shared by uploader"]];
 const $=s=>document.querySelector(s);
 let KEY=localStorage.getItem("sivamKey")||"";
 let queue=[];

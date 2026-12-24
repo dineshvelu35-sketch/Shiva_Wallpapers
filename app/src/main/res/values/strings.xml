@@ -64,6 +64,7 @@
     <string name="lic_own">Made for Sivam</string>
     <string name="lic_permission">Used with the maker\'s permission</string>
     <string name="lic_ccby">Creative Commons CC BY 4.0</string>
+    <string name="lic_ccby2">Creative Commons CC BY 2.0</string>
     <string name="lic_cc0">CC0, free for anyone to use</string>
     <string name="lic_pd">Public domain</string>
     <string name="lic_ai">AI-made artwork, made for Sivam</string>

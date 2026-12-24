@@ -67,6 +67,7 @@ object Catalog {
         "uploader" -> R.string.lic_uploader
         "permission" -> R.string.lic_permission
         "ccby" -> R.string.lic_ccby
+        "ccby2" -> R.string.lic_ccby2
         "cc0" -> R.string.lic_cc0
         "pd" -> R.string.lic_pd
         "ai" -> R.string.lic_ai
