@@ -79,6 +79,7 @@ class Sheet(private val a: BaseActivity) {
             setGravity(Gravity.BOTTOM)
             setWindowAnimations(android.R.style.Animation_InputMethod)
             setDimAmount(0.45f)
+            if (android.os.Build.VERSION.SDK_INT >= 29) decorView.isForceDarkAllowed = false
         }
         d.show()
     }

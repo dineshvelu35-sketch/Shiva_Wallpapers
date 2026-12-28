@@ -59,6 +59,8 @@ open class BaseActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Prefs.init(this)
+        // the app draws its own light and dark themes; stop the phone from inverting them
+        if (Build.VERSION.SDK_INT >= 29) window.decorView.isForceDarkAllowed = false
     }
 
     fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
